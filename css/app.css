@@ -40,6 +40,31 @@ input, select, button {
 
 label { display: grid; gap: 8px; color: var(--text); }
 
+.form { display: grid; gap: 16px; margin-top: 16px; }
+.form label { gap: 4px; }
+.error { margin: 0; color: #f87171; }
+.error:empty { display: none; }
+
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--accent);
+  text-decoration: none;
+}
+.filters + .button { margin-top: 8px; }
+.danger { color: #f87171; }
+button[hidden] { display: none; }
+fieldset { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+legend { margin-bottom: 4px; padding: 0; color: var(--text); }
+.form .check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.check input { flex: none; width: 22px; min-height: 22px; accent-color: var(--accent); }
+.check:has(:disabled) { opacity: 0.4; }
+.primary { background: var(--accent); color: var(--bg); font-weight: 600; }
+
 .more { color: var(--accent); margin-bottom: 8px; }
 .more[hidden] { display: none; }
 

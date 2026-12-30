@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -42,4 +42,29 @@ test('поиск работает на обоих языках', () => {
   assert.ok(find('становая штанг').includes('Barbell Deadlift'));
   assert.ok(find('barbell deadlift').includes('Barbell Deadlift'));
   assert.ok(find('подъем на грудь').length === find('подъём на грудь').length);
+});
+
+const own = asExercise({ id: 'custom-1', name: 'Моя тяга', primaryMuscles: ['lats'], equipment: 'bands' });
+
+test('своё упражнение видно в основном наборе, скрытое — только среди скрытых', () => {
+  assert.ok(filterExercises([own]).length === 1);
+  const hidden = { ...own, hidden: true };
+  assert.equal(filterExercises([hidden]).length, 0);
+  assert.equal(filterExercises([hidden], { hidden: true }).length, 1);
+});
+
+test('проверка полей своего упражнения', () => {
+  const fields = { name: 'моя тяга', muscle: 'lats', equipment: 'cable' };
+  assert.match(validateExercise(fields, [own]), /уже есть/);
+  assert.equal(validateExercise(fields, [own], 'custom-1'), '');
+  assert.match(validateExercise({ ...fields, name: '' }, []), /название/);
+  assert.match(validateExercise({ ...fields, muscle: '' }, []), /мышцу/);
+  assert.match(validateExercise({ ...fields, equipment: '' }, []), /оборудование/);
+});
+
+test('удалённое упражнение не показывается, помогающие мышцы сохраняются', () => {
+  const record = { id: 'custom-2', name: 'Жим', primaryMuscles: ['chest'], equipment: 'machine' };
+  assert.equal(ownExercises([{ id: 'custom-3', deleted: true }]).length, 0);
+  assert.deepEqual(ownExercises([record])[0].secondaryMuscles, []);
+  assert.deepEqual(ownExercises([{ ...record, secondaryMuscles: ['triceps'] }])[0].secondaryMuscles, ['triceps']);
 });

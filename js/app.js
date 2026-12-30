@@ -35,8 +35,8 @@ async function show() {
     screen.textContent = text;
     return;
   }
-  const id = decodeURIComponent(rest.join('/'));
-  const cleanup = await showExercises(screen, id, () => current === turn);
+  const [id = '', action = ''] = rest;
+  const cleanup = await showExercises(screen, decodeURIComponent(id), action, () => current === turn);
   if (current === turn) leave = cleanup;
 }
 
