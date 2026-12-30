@@ -28,3 +28,18 @@ test('фильтры по мышце и оборудованию', () => {
   assert.ok(found.length > 0);
   assert.ok(found.every((x) => x.primaryMuscles.includes('chest') && x.equipment === 'dumbbell'));
 });
+
+const ru = JSON.parse(readFileSync(new URL('../data/names-ru.json', import.meta.url)));
+
+test('у каждого упражнения есть русское название', () => {
+  assert.equal(Object.keys(ru).length, all.length);
+  assert.ok(all.every((x) => /[а-яё]/i.test(ru[x.id] ?? '')), 'нет перевода');
+});
+
+test('поиск работает на обоих языках', () => {
+  const both = all.map((x) => ({ ...x, nameRu: ru[x.id] }));
+  const find = (query) => filterExercises(both, { query }).map((x) => x.name);
+  assert.ok(find('становая штанг').includes('Barbell Deadlift'));
+  assert.ok(find('barbell deadlift').includes('Barbell Deadlift'));
+  assert.ok(find('подъем на грудь').length === find('подъём на грудь').length);
+});

@@ -1,11 +1,12 @@
 import { showExercises } from './screens/exercises.js';
+import { showSettings } from './screens/settings.js';
 
 const screens = {
   workout: ['Тренировка', 'Здесь будет запись подходов.'],
   templates: ['Шаблоны', 'Здесь будут ваши шаблоны тренировок.'],
   exercises: ['Упражнения', ''],
   history: ['История', 'Здесь будут прошлые тренировки.'],
-  settings: ['Настройки', 'Здесь будут настройки и резервная копия.'],
+  settings: ['Настройки', ''],
 };
 
 let turn = 0;
@@ -26,6 +27,10 @@ async function show() {
     else link.removeAttribute('aria-current');
   }
 
+  if (name === 'settings') {
+    showSettings(screen);
+    return;
+  }
   if (name !== 'exercises') {
     screen.textContent = text;
     return;

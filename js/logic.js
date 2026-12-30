@@ -6,7 +6,8 @@ const normalize = (text) => text.toLowerCase().replaceAll('ё', 'е').replace(/[
 
 // Все слова запроса должны встретиться в названии, в любом порядке
 export function matchesQuery(exercise, query) {
-  const name = normalize(exercise.name);
+  // ищем сразу в русском и английском названии
+  const name = normalize(`${exercise.name} ${exercise.nameRu ?? ''}`);
   return normalize(query).split(/\s+/).every((word) => name.includes(word));
 }
 

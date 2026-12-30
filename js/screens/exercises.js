@@ -1,4 +1,5 @@
 import { filterExercises } from '../logic.js';
+import { getPref, setPref } from '../prefs.js';
 
 const MUSCLES = {
   chest: 'Грудь', lats: 'Широчайшие', 'middle back': 'Середина спины', 'lower back': 'Поясница',
@@ -12,22 +13,28 @@ const EQUIPMENT = {
   'medicine ball': 'Медбол', 'exercise ball': 'Фитбол', 'foam roll': 'Валик', other: 'Другое',
 };
 
-const filter = { query: '', muscle: '', equipment: 'main' };
+const filter = { query: '', muscle: getPref('muscle', ''), equipment: getPref('equipment', 'main') };
 let loading;
 let listScroll = 0;
 
+async function json(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  return response.json();
+}
+
 function load() {
-  loading ??= fetch('data/exercises.json')
-    .then((response) => {
-      if (!response.ok) throw new Error(response.status);
-      return response.json();
-    })
+  loading ??= Promise.all([json('data/exercises.json'), json('data/names-ru.json')])
+    .then(([list, namesRu]) => list.map((x) => ({ ...x, nameRu: namesRu[x.id] })))
     .catch((error) => {
       loading = undefined;
       throw error;
     });
   return loading;
 }
+
+const lang = () => getPref('lang', 'ru');
+const title = (x) => (lang() === 'ru' && x.nameRu) || x.name;
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -52,11 +59,12 @@ function renderList(root, all) {
   const list = el('ul', { className: 'list' });
 
   const update = () => {
-    const found = filterExercises(all, filter);
+    const found = filterExercises(all, filter)
+      .sort((a, b) => title(a).localeCompare(title(b), lang(), { ignorePunctuation: true }));
     count.textContent = found.length ? `Найдено: ${found.length}` : 'Ничего не найдено';
     list.replaceChildren(...found.map((x) => el('li', {},
       el('a', { href: `#exercises/${encodeURIComponent(x.id)}` },
-        el('span', { textContent: x.name }),
+        el('span', { textContent: title(x) }),
         el('small', { textContent: summary(x) })))));
     // поиск не должен молча прятать упражнения вне основного набора
     const hidden = filter.equipment === 'main' && filter.query.trim()
@@ -66,16 +74,17 @@ function renderList(root, all) {
   };
 
   const search = el('input', {
-    type: 'search', placeholder: 'Поиск (пока на английском)', ariaLabel: 'Поиск', value: filter.query,
+    type: 'search', placeholder: 'Поиск по названию', ariaLabel: 'Поиск', value: filter.query,
   });
   search.addEventListener('input', () => { filter.query = search.value; update(); });
   const muscle = select('Мышца', filter.muscle, [['', 'Все мышцы'], ...Object.entries(MUSCLES)],
-    (value) => { filter.muscle = value; update(); });
+    (value) => { filter.muscle = value; setPref('muscle', value); update(); });
   const equipment = select('Оборудование', filter.equipment,
     [['main', 'Основной набор'], ['all', 'Всё'], ...Object.entries(EQUIPMENT)],
-    (value) => { filter.equipment = value; update(); });
+    (value) => { filter.equipment = value; setPref('equipment', value); update(); });
   more.addEventListener('click', () => {
     filter.equipment = equipment.value = 'all';
+    setPref('equipment', 'all');
     update();
   });
 
@@ -97,7 +106,9 @@ function renderCard(root, exercise) {
     ? [el('p', { textContent: `Помогают: ${names(exercise.secondaryMuscles)}` })] : [];
   root.replaceChildren(
     back,
-    el('h2', { textContent: exercise.name }),
+    el('h2', { textContent: title(exercise) }),
+    // второе название помогает искать технику в интернете
+    el('p', { textContent: title(exercise) === exercise.name ? exercise.nameRu ?? '' : exercise.name }),
     el('p', { textContent: summary(exercise) }),
     ...secondary,
     el('h3', { textContent: 'Техника (на английском)' }),

@@ -38,6 +38,8 @@ input, select, button {
   font: inherit;
 }
 
+label { display: grid; gap: 8px; color: var(--text); }
+
 .more { color: var(--accent); margin-bottom: 8px; }
 .more[hidden] { display: none; }
 
