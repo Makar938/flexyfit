@@ -38,4 +38,10 @@ async function run(store, mode, action) {
 }
 
 export const getAll = (store) => run(store, 'readonly', (s) => s.getAll());
-export const put = (store, value) => run(store, 'readwrite', (s) => s.put(value));
+// для записей, пришедших из облака: отправлять их обратно не нужно
+export const putSilently = (store, value) => run(store, 'readwrite', (s) => s.put(value));
+export async function put(store, value) {
+  const key = await putSilently(store, value);
+  dispatchEvent(new Event('flexyfit-saved'));
+  return key;
+}

@@ -4,6 +4,7 @@ import { showExercises } from './screens/exercises.js';
 import { showSettings } from './screens/settings.js';
 import { showTemplates } from './screens/templates.js';
 import { showWorkout } from './screens/workout.js';
+import { startSync } from './sync.js';
 import { keepAwake } from './timer.js';
 
 const screens = {
@@ -64,7 +65,14 @@ async function show() {
 }
 
 addEventListener('hashchange', show);
+// новые записи из облака показываются сразу, если это не помешает вводу
+addEventListener('flexyfit-pulled', () => {
+  const busy = location.hash.includes('/') || document.body.classList.contains('training')
+    || ['INPUT', 'SELECT'].includes(document.activeElement?.tagName);
+  if (!busy) show();
+});
 show();
+startSync();
 
 // На компьютере копия не нужна (мешает видеть изменения); для проверки: ?sw=1
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -142,4 +142,13 @@ test('подход одной строкой и длительность без 
   assert.equal(setText({ weight: 22.5, reps: 8 }), '22,5 кг × 8');
   assert.equal(setText({ weight: null, reps: 10 }), '10 повт.');
   assert.equal(durationMinutes({ startedAt: '2026-01-01T10:00:00Z', finishedAt: '2026-01-01T11:10:00Z', pausedMs: 600000 }), 60);
+});
+
+test('синхронизация: побеждает более поздняя правка', () => {
+  const at = (hour) => `2026-01-01T${hour}:00:00.000Z`;
+  const local = [{ id: 'new', updatedAt: at(10) }, { id: 'mine', updatedAt: at(12) }, { id: 'old', updatedAt: at(10) }, { id: 'same', updatedAt: at(10) }];
+  const remote = [{ id: 'mine', updated_at: at(11) }, { id: 'old', updated_at: at(11) }, { id: 'same', updated_at: '2026-01-01T10:00:00+00:00' }, { id: 'theirs', updated_at: at(9) }];
+  const { push, pull } = newerRecords(local, remote);
+  assert.deepEqual(push.map((x) => x.id), ['new', 'mine']);
+  assert.deepEqual(pull, ['old', 'theirs']);
 });

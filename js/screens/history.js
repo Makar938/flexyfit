@@ -1,6 +1,6 @@
 import { loadExercises, title } from '../catalog.js';
 import { getAll, put } from '../db.js';
-import { el, deleteButton } from '../dom.js';
+import { el, confirmButton } from '../dom.js';
 import { setsError, setText, durationMinutes, toNumber, addSet, MAX_SETS } from '../logic.js';
 
 const day = (iso) => new Date(iso).toLocaleDateString('ru', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
@@ -21,27 +21,36 @@ function renderList(root, workouts) {
   root.replaceChildren(el('ul', { className: 'list' }, ...workouts.map((x) => el('li', {},
     el('a', { href: `#history/${x.id}` },
       `${day(x.startedAt)}${x.name ? ` · ${x.name}` : ''}`,
-      el('small', {
-        textContent: `${durationMinutes(x)} мин · упражнений: ${x.exercises.length} · подходов: ${setsCount(x)}`,
-      }))))));
+      ...[`Время: ${durationMinutes(x)} мин`, `Упражнений: ${x.exercises.length}`, `Подходов: ${setsCount(x)}`]
+        .map((text) => el('small', { textContent: text })))))));
 }
 
 function renderDetails(root, workout, name) {
+  // подтверждение прямо в кнопке; касание в другом месте его отменяет
+  const remove = confirmButton('Удалить', () => 'Точно удалить?', async () => {
+    remove.disabled = true;
+    await put('workouts', { id: workout.id, deleted: true, updatedAt: new Date().toISOString() });
+    location.hash = '#history';
+  }, { className: 'danger' });
+  remove.addEventListener('blur', () => remove.reset());
   root.replaceChildren(
     link('#history', '← К списку', 'back'),
     el('div', { className: 'form history' },
       el('h2', { textContent: workout.name || 'Тренировка' }),
-      el('p', { textContent: `${day(workout.startedAt)}, ${time(workout.startedAt)} · ${durationMinutes(workout)} мин` }),
-      el('ol', { className: 'items' }, ...workout.exercises.map((x) => el('li', {},
-        el('b', { textContent: name(x) }),
-        el('small', { textContent: x.sets.map((set) => `${set.warmup ? 'Р ' : ''}${setText(set)}`).join(', ') }),
-        x.note ? el('small', { textContent: `Заметка: ${x.note}` }) : ''))),
+      el('div', {}, ...[day(workout.startedAt), `Начало: ${time(workout.startedAt)}`, `Время: ${durationMinutes(workout)} мин`]
+        .map((text) => el('p', { textContent: text }))),
+      el('ol', { className: 'items' }, ...workout.exercises.map((x) => {
+        let number = 0;
+        return el('li', {},
+          el('b', { textContent: name(x) }),
+          ...x.sets.map((set) => el('small', {
+            textContent: `${set.warmup ? 'Разминка' : `${++number}.`} ${setText(set)}`,
+          })),
+          x.note ? el('small', { textContent: `Заметка: ${x.note}` }) : '');
+      })),
       workout.note ? el('p', { textContent: `Заметка: ${workout.note}` }) : '',
       link(`#history/${workout.id}/edit`, 'Изменить'),
-      ...deleteButton('Удалить эту тренировку из истории?', async () => {
-        await put('workouts', { id: workout.id, deleted: true, updatedAt: new Date().toISOString() });
-        location.hash = '#history';
-      })));
+      remove));
 }
 
 // Правки копятся в копии и записываются только по кнопке «Сохранить»

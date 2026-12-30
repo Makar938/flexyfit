@@ -32,6 +32,24 @@ export function durationInput(seconds, onChange) {
   return el('span', { className: 'duration' }, minutes, ':', rest);
 }
 
+// Кнопка, которой нужно второе нажатие, если ask() вернул вопрос
+export function confirmButton(text, ask, action, props) {
+  let armed = false;
+  const node = el('button', { type: 'button', textContent: text, ...props });
+  node.reset = () => { armed = false; node.textContent = text; };
+  node.addEventListener('click', () => {
+    const question = armed ? '' : ask();
+    if (question) {
+      armed = true;
+      node.textContent = question;
+      node.focus();
+      return;
+    }
+    action();
+  });
+  return node;
+}
+
 // Удаление в два нажатия: второе подтверждает
 export function deleteButton(question, onConfirm, label = 'Удалить') {
   const remove = el('button', { type: 'button', className: 'danger', textContent: label });

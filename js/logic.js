@@ -147,3 +147,13 @@ export const setText = ({ weight, reps }) => {
 export const durationMinutes = ({ startedAt, finishedAt, pausedMs = 0 }) =>
   Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt) - pausedMs) / 60000));
 
+// Что отправить в облако и что забрать: побеждает более поздняя правка
+export function newerRecords(local, remote) {
+  const stamp = (x) => Date.parse(x ?? 0) || 0;
+  const theirs = new Map(remote.map((x) => [x.id, stamp(x.updated_at)]));
+  const mine = new Map(local.map((x) => [x.id, stamp(x.updatedAt)]));
+  return {
+    push: local.filter((x) => !theirs.has(x.id) || mine.get(x.id) > theirs.get(x.id)),
+    pull: remote.filter((x) => !mine.has(x.id) || theirs.get(x.id) > mine.get(x.id)).map((x) => x.id),
+  };
+}

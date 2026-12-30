@@ -1,6 +1,6 @@
 import { loadExercises, title, muscleLines } from '../catalog.js';
 import { getAll, put } from '../db.js';
-import { el, deleteButton, durationInput } from '../dom.js';
+import { el, deleteButton, durationInput, confirmButton } from '../dom.js';
 import { picker } from '../picker.js';
 import {
   lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, addSet, lastSetIndex, canToggle, clock, setText, MAX_SETS,
@@ -12,23 +12,6 @@ const button = (text, onClick, props = {}) => {
   node.addEventListener('click', onClick);
   return node;
 };
-
-// Кнопка, которой нужно второе нажатие, если ask() вернул вопрос
-function confirmButton(text, ask, action, props) {
-  let armed = false;
-  const node = button(text, () => {
-    const question = armed ? '' : ask();
-    if (question) {
-      armed = true;
-      node.textContent = question;
-      return;
-    }
-    action();
-  }, props);
-  // вопрос устаревает, когда подходы меняются
-  node.reset = () => { armed = false; node.textContent = text; };
-  return node;
-}
 
 // Обновляет надпись, пока она на экране
 function live(node, update) {
@@ -386,7 +369,9 @@ export async function showWorkout(root, isCurrent) {
   templates = templates.filter((x) => !x.deleted).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }));
   workouts = workouts.filter((x) => !x.deleted);
   const reload = () => { if (isCurrent()) showWorkout(root, isCurrent).then(() => scrollTo(0, 0)); };
-  const active = workouts.find((x) => !x.finishedAt);
+  const unfinished = workouts.filter((x) => !x.finishedAt);
+  // идущая тренировка важнее сохранённой, пришедшей с другого устройства
+  const active = unfinished.find((x) => !x.paused) ?? unfinished[0];
   const training = Boolean(active) && !active.paused;
   // во время тренировки нижние вкладки скрыты
   document.body.classList.toggle('training', training);
