@@ -1,23 +1,38 @@
+import { showExercises } from './screens/exercises.js';
+
 const screens = {
   workout: ['Тренировка', 'Здесь будет запись подходов.'],
   templates: ['Шаблоны', 'Здесь будут ваши шаблоны тренировок.'],
-  exercises: ['Упражнения', 'Здесь будет библиотека упражнений.'],
+  exercises: ['Упражнения', ''],
   history: ['История', 'Здесь будут прошлые тренировки.'],
   settings: ['Настройки', 'Здесь будут настройки и резервная копия.'],
 };
 
-function show() {
-  const wanted = location.hash.slice(1);
+let turn = 0;
+let leave;
+
+async function show() {
+  const [wanted, ...rest] = location.hash.slice(1).split('/');
   const name = Object.hasOwn(screens, wanted) ? wanted : 'workout';
   const [title, text] = screens[name];
+  const screen = document.getElementById('screen');
+  const current = ++turn;
 
+  leave?.();
+  leave = undefined;
   document.getElementById('title').textContent = title;
-  document.getElementById('screen').textContent = text;
-
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+
+  if (name !== 'exercises') {
+    screen.textContent = text;
+    return;
+  }
+  const id = decodeURIComponent(rest.join('/'));
+  const cleanup = await showExercises(screen, id, () => current === turn);
+  if (current === turn) leave = cleanup;
 }
 
 addEventListener('hashchange', show);
