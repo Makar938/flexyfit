@@ -45,6 +45,19 @@ export function validateExercise({ name, muscle, equipment }, all, ownId) {
 export const MAX_SETS = 20;
 export const MAX_REPS = 100;
 export const DEFAULT_REPS = 10;
+export const MAX_WEIGHT = 1000;
+
+// Подходы упражнения в шаблоне; раньше вместо списка хранилось только их число
+export function templateSets(item) {
+  if (Array.isArray(item.sets)) return item.sets.map((x) => ({ ...x }));
+  return Array.from({ length: item.sets ?? 3 }, () => ({ weight: null, reps: item.reps ?? DEFAULT_REPS }));
+}
+
+// Пустое поле даёт null, запятая считается точкой
+export function toNumber(value) {
+  const text = String(value ?? '').trim().replace(',', '.');
+  return text === '' ? null : Number(text);
+}
 
 // Новый массив с элементом, сдвинутым на delta; за края не выходит
 export function move(list, index, delta) {
@@ -58,5 +71,12 @@ export function move(list, index, delta) {
 export function validateTemplate({ name, items }) {
   if (!name) return 'Введите название.';
   if (!items.length) return 'Добавьте хотя бы одно упражнение.';
+  const sets = items.flatMap((x) => x.sets);
+  if (!sets.every((x) => x.weight === null || (x.weight >= 0 && x.weight <= MAX_WEIGHT))) {
+    return `Вес должен быть числом от 0 до ${MAX_WEIGHT}. Можно оставить пустым.`;
+  }
+  if (!sets.every((x) => Number.isInteger(x.reps) && x.reps >= 1 && x.reps <= MAX_REPS)) {
+    return `Повторения: целое число от 1 до ${MAX_REPS}.`;
+  }
   return '';
 }

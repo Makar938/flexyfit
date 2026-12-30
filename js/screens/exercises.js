@@ -1,4 +1,4 @@
-import { loadExercises, title, byTitle, muscleLines, summary } from '../catalog.js';
+import { loadExercises, title, byTitle, byPopular, muscleLines, summary } from '../catalog.js';
 import { put } from '../db.js';
 import { el, select, deleteButton } from '../dom.js';
 import { MUSCLES, EQUIPMENT } from '../labels.js';
@@ -24,7 +24,7 @@ function renderList(root, all) {
     hiddenToggle.textContent = showHidden ? '← Вернуться к списку' : `Скрытые: ${hiddenCount}`;
     // в скрытых фильтры не действуют, чтобы ничего не потерялось
     const found = (showHidden ? all.filter((x) => x.hidden) : filterExercises(all, filter))
-      .sort(byTitle);
+      .sort(showHidden ? byTitle : byPopular);
     count.textContent = found.length ? `Найдено: ${found.length}` : 'Ничего не найдено';
     list.replaceChildren(...found.map((x) => el('li', {},
       el('a', { href: `#exercises/${encodeURIComponent(x.id)}` },

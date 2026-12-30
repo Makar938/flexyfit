@@ -3,6 +3,7 @@ import { getAll } from './db.js';
 import { MUSCLES, EQUIPMENT } from './labels.js';
 import { ownExercises } from './logic.js';
 import { getPref } from './prefs.js';
+import { POPULAR } from './popular.js';
 
 let library;
 
@@ -30,6 +31,8 @@ export async function loadExercises() {
 export const lang = () => getPref('lang', 'ru');
 export const title = (x) => (lang() === 'ru' && x.nameRu) || x.name;
 export const byTitle = (a, b) => title(a).localeCompare(title(b), lang(), { ignorePunctuation: true });
+const rank = (x) => (POPULAR.indexOf(x.id) + 1) || POPULAR.length + 1;
+export const byPopular = (a, b) => rank(a) - rank(b) || byTitle(a, b);
 export const names = (keys) => keys.map((key) => MUSCLES[key] ?? key).join(', ');
 export const muscleLines = (x) => [
   x.primaryMuscles.length ? `Основные: ${names(x.primaryMuscles)}` : '',

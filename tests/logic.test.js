@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -75,10 +75,19 @@ test('порядок упражнений в шаблоне меняется и 
   assert.deepEqual(move(['а', 'б'], 0, -1), ['а', 'б']);
 });
 
-test('шаблону нужны название и упражнения', () => {
-  assert.match(validateTemplate({ name: '', items: [1] }), /название/);
+test('шаблону нужны название, упражнения и верные подходы', () => {
+  const items = (weight, reps) => [{ sets: [{ weight, reps }] }];
+  assert.match(validateTemplate({ name: '', items: items(null, 10) }), /название/);
   assert.match(validateTemplate({ name: 'День А', items: [] }), /упражнение/);
-  assert.equal(validateTemplate({ name: 'День А', items: [1] }), '');
+  assert.equal(validateTemplate({ name: 'День А', items: items(null, 10) }), '');
+  assert.match(validateTemplate({ name: 'День А', items: items(NaN, 10) }), /Вес/);
+  assert.match(validateTemplate({ name: 'День А', items: items(50, null) }), /Повторения/);
+});
+
+test('старый шаблон с числом подходов превращается в список подходов', () => {
+  assert.deepEqual(templateSets({ sets: 2, reps: 8 }), [{ weight: null, reps: 8 }, { weight: null, reps: 8 }]);
+  assert.equal(toNumber('22,5'), 22.5);
+  assert.equal(toNumber(' '), null);
 });
 
 test('поиск находит по началу слова, а не по середине', () => {

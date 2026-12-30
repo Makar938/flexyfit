@@ -1,8 +1,8 @@
-import { loadExercises, title, byTitle, muscleLines, summary } from '../catalog.js';
+import { loadExercises, title, byPopular, muscleLines, summary } from '../catalog.js';
 import { getAll, put } from '../db.js';
 import { el, select, deleteButton } from '../dom.js';
 import { MUSCLES } from '../labels.js';
-import { filterExercises, move, validateTemplate, MAX_SETS, MAX_REPS, DEFAULT_REPS } from '../logic.js';
+import { filterExercises, move, validateTemplate, MAX_SETS, DEFAULT_REPS, templateSets, toNumber } from '../logic.js';
 
 const PICK_LIMIT = 30;
 // несохранённые изменения переживают переход на другую вкладку
@@ -40,7 +40,7 @@ function picker(all, onPick) {
       results.replaceChildren();
       return;
     }
-    const found = filterExercises(all, { query, muscle, equipment: 'all' }).sort(byTitle);
+    const found = filterExercises(all, { query, muscle, equipment: 'all' }).sort(byPopular);
     note.textContent = found.length > PICK_LIMIT
       ? `Показаны ${PICK_LIMIT} из ${found.length}. Уточните поиск.`
       : found.length ? '' : 'Ничего не найдено';
@@ -69,7 +69,7 @@ function renderEditor(root, template, all) {
   const key = template?.id ?? 'new';
   const draft = drafts.get(key) ?? {
     name: template?.name ?? '',
-    items: (template?.items ?? []).map((x) => ({ ...x })),
+    items: (template?.items ?? []).map((x) => ({ ...x, sets: templateSets(x) })),
   };
   drafts.set(key, draft);
   const byId = new Map(all.map((x) => [x.id, x]));
@@ -88,16 +88,33 @@ function renderEditor(root, template, all) {
 
   // номер упражнения, которому сейчас выбирают замену
   let replacing = -1;
+  const setRow = (item, set, number) => {
+    const field = (key, label, mode) => {
+      const input = el('input', {
+        value: set[key] ?? '', inputMode: mode, autocomplete: 'off', placeholder: '—',
+        ariaLabel: `${label}, подход ${number}`,
+      });
+      input.addEventListener('input', () => { set[key] = input.value; });
+      input.addEventListener('focus', () => input.select());
+      return input;
+    };
+    return el('div', { className: 'set' },
+      el('b', { textContent: number }),
+      field('weight', 'Вес', 'decimal'),
+      field('reps', 'Повторения', 'numeric'),
+      small('✕', `Убрать подход ${number}`, () => { item.sets.splice(number - 1, 1); drawItems(); },
+        item.sets.length <= 1));
+  };
   const drawItems = () => {
     items.replaceChildren(...draft.items.map((item, index) => {
       const exercise = byId.get(item.exerciseId);
-      const change = (key, value) => { item[key] = value; drawItems(); };
       const shift = (delta) => { replacing = -1; draft.items = move(draft.items, index, delta); drawItems(); };
-      const stepper = (key, value, max, unit, what) => [
-        small('−', `Меньше ${what}`, () => change(key, value - 1), value <= 1),
-        el('b', { textContent: `${value} ${unit}` }),
-        small('+', `Больше ${what}`, () => change(key, value + 1), value >= max),
-      ];
+      const addSet = small('+ Подход', 'Добавить подход', () => {
+        // новый подход повторяет последний, чтобы менять только отличия
+        item.sets.push({ ...item.sets.at(-1) });
+        drawItems();
+      }, item.sets.length >= MAX_SETS);
+      addSet.className = 'add-set';
       const replace = small(replacing === index ? 'Отмена замены' : 'Заменить', 'Заменить упражнение', () => {
         replacing = replacing === index ? -1 : index;
         drawItems();
@@ -106,10 +123,11 @@ function renderEditor(root, template, all) {
       return el('li', {},
         el('span', { textContent: exercise ? title(exercise) : `${item.name} (удалено)` }),
         ...(exercise ? muscleLines(exercise).map((text) => el('small', { textContent: text })) : []),
-        el('div', { className: 'controls' },
-          ...stepper('sets', item.sets, MAX_SETS, 'подх.', 'подходов'),
-          el('span', { className: 'gap' }),
-          ...stepper('reps', item.reps ?? DEFAULT_REPS, MAX_REPS, 'повт.', 'повторений')),
+        el('div', { className: 'set head' },
+          el('small', { textContent: '№' }), el('small', { textContent: 'Вес, кг' }),
+          el('small', { textContent: 'Повторения' })),
+        ...item.sets.map((set, i) => setRow(item, set, i + 1)),
+        addSet,
         el('div', { className: 'controls' },
           replace,
           small('↑', 'Выше', () => shift(-1), index === 0),
@@ -134,7 +152,7 @@ function renderEditor(root, template, all) {
     }
     open.textContent = 'Готово, закрыть список';
     panel.replaceChildren(picker(all, (x) => {
-      draft.items.push({ exerciseId: x.id, name: title(x), sets: 3, reps: DEFAULT_REPS });
+      draft.items.push({ exerciseId: x.id, name: title(x), sets: templateSets({ reps: DEFAULT_REPS }) });
       added.textContent = `Добавлено: ${title(x)}. Всего: ${draft.items.length}.`;
       drawItems();
     }));
@@ -145,7 +163,11 @@ function renderEditor(root, template, all) {
     const record = {
       id: template?.id ?? `template-${crypto.randomUUID()}`,
       name: draft.name.trim(),
-      items: draft.items,
+      items: draft.items.map(({ exerciseId, name: itemName, sets }) => ({
+        exerciseId,
+        name: itemName,
+        sets: sets.map((x) => ({ weight: toNumber(x.weight), reps: toNumber(x.reps) })),
+      })),
       updatedAt: new Date().toISOString(),
     };
     error.textContent = validateTemplate(record);
