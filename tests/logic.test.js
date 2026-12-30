@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -95,4 +95,27 @@ test('поиск находит по началу слова, а не по се�
   assert.equal(matchesQuery(x, 'о'), true);
   assert.equal(matchesQuery(x, 'up '), true);
   assert.equal(matchesQuery(x, 'жим'), false);
+});
+
+test('вес берётся с прошлого раза без разминки, повторения по плану', () => {
+  const set = (weight, reps, warmup = false) => ({ weight, reps, warmup, done: true });
+  const workouts = [
+    { startedAt: '2026-01-01', finishedAt: 'x', exercises: [{ exerciseId: 'a', sets: [set(40, 10)] }] },
+    { startedAt: '2026-01-05', finishedAt: 'x', exercises: [{ exerciseId: 'a', sets: [set(20, 10, true), set(50, 8)] }] },
+    { startedAt: '2026-01-09', finishedAt: null, exercises: [{ exerciseId: 'a', sets: [set(99, 1)] }] },
+  ];
+  assert.deepEqual(lastSets(workouts, 'a'), [{ weight: 50, reps: 8 }]);
+  assert.equal(lastSets(workouts, 'b'), null);
+  const planned = [{ weight: 45, reps: 10 }, { weight: 45, reps: 6 }];
+  assert.deepEqual(plannedSets(planned, lastSets(workouts, 'a')).map((x) => [x.weight, x.reps]), [[50, 10], [50, 6]]);
+  assert.equal(plannedSets(null, null).length, 3);
+});
+
+test('после завершения остаются только отмеченные подходы', () => {
+  const result = finishWorkout({ exercises: [
+    { sets: [{ weight: '22,5', reps: '8', done: true }, { weight: 1, reps: 1, done: false }] },
+    { sets: [{ weight: null, reps: 10, done: false }] },
+  ] }, 'now');
+  assert.equal(result.finishedAt, 'now');
+  assert.deepEqual(result.exercises, [{ sets: [{ weight: 22.5, reps: 8, done: true }] }]);
 });

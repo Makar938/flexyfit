@@ -13,14 +13,14 @@ export function select(label, value, options, onChange) {
 }
 
 // Удаление в два нажатия: второе подтверждает
-export function deleteButton(question, onConfirm) {
-  const remove = el('button', { type: 'button', className: 'danger', textContent: 'Удалить' });
-  const cancel = el('button', { type: 'button', textContent: 'Не удалять', hidden: true });
+export function deleteButton(question, onConfirm, label = 'Удалить') {
+  const remove = el('button', { type: 'button', className: 'danger', textContent: label });
+  const cancel = el('button', { type: 'button', textContent: 'Оставить', hidden: true });
   const warning = el('p', { className: 'error', role: 'alert' });
   let confirming = false;
   const setConfirming = (value) => {
     confirming = value;
-    remove.textContent = value ? 'Да, удалить навсегда' : 'Удалить';
+    remove.textContent = value ? 'Да, удалить навсегда' : label;
     cancel.hidden = !value;
     warning.textContent = value ? question : '';
   };

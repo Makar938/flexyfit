@@ -1,6 +1,6 @@
 // Хранит копию приложения на телефоне, чтобы оно открывалось без сети.
 // VERSION меняется при любом изменении файлов: это проверяет tests/sw.test.js.
-const VERSION = 'a99ae7d4';
+const VERSION = '0b48abec';
 const CACHE = `flexyfit-${VERSION}`;
 const FILES = [
   './',
@@ -10,6 +10,8 @@ const FILES = [
   'js/logic.js',
   'js/catalog.js',
   'js/popular.js',
+  'js/picker.js',
+  'js/screens/workout.js',
   'js/screens/templates.js',
   'js/db.js',
   'js/dom.js',

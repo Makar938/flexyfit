@@ -115,3 +115,14 @@ nav a[aria-current="page"] {
 .set input { width: 100%; min-width: 0; box-sizing: border-box; text-align: center; }
 .set button { padding: 0; }
 .items .add-set { width: 100%; margin-top: 8px; }
+.items .row { display: grid; grid-template-columns: 24px 1fr 24px; gap: 6px; margin-top: 6px; }
+.items .row b { font-weight: 400; color: var(--muted); }
+.items .row.done, .items .row.done b { color: var(--accent); }
+.items .row.selected { border-color: var(--accent); }
+.panel { display: grid; gap: 8px; margin-top: 8px; }
+.stepper { display: grid; grid-template-columns: 64px 1fr 64px; gap: 6px; text-align: center; }
+.stepper small { grid-column: 1 / -1; }
+.stepper input { text-align: center; font-size: 1.5rem; }
+.stepper button, .stepper input { min-height: 56px; }
+.items .toggle { min-height: 56px; }
+.items li > input { margin-top: 8px; }

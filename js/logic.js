@@ -71,7 +71,10 @@ export function move(list, index, delta) {
 export function validateTemplate({ name, items }) {
   if (!name) return 'Введите название.';
   if (!items.length) return 'Добавьте хотя бы одно упражнение.';
-  const sets = items.flatMap((x) => x.sets);
+  return setsError(items.flatMap((x) => x.sets));
+}
+
+export function setsError(sets) {
   if (!sets.every((x) => x.weight === null || (x.weight >= 0 && x.weight <= MAX_WEIGHT))) {
     return `Вес должен быть числом от 0 до ${MAX_WEIGHT}. Можно оставить пустым.`;
   }
@@ -79,4 +82,34 @@ export function validateTemplate({ name, items }) {
     return `Повторения: целое число от 1 до ${MAX_REPS}.`;
   }
   return '';
+}
+
+// Рабочие подходы упражнения из последней законченной тренировки
+export function lastSets(workouts, exerciseId) {
+  const finished = workouts.filter((x) => x.finishedAt && !x.deleted)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  for (const workout of finished) {
+    const sets = workout.exercises.filter((x) => x.exerciseId === exerciseId)
+      .flatMap((x) => x.sets).filter((x) => !x.warmup);
+    if (sets.length) return sets.map(({ weight, reps }) => ({ weight, reps }));
+  }
+  return null;
+}
+
+// Подходы для новой тренировки: повторения по плану, вес с прошлого раза
+export function plannedSets(planned, previous) {
+  const base = planned
+    ? planned.map((x, i) => ({ weight: (previous?.[i] ?? previous?.at(-1))?.weight ?? x.weight, reps: x.reps }))
+    : previous ?? templateSets({});
+  return base.map((x) => ({ weight: x.weight, reps: x.reps, warmup: false, done: false }));
+}
+
+// Остаются только отмеченные подходы, введённый текст становится числами
+export function finishWorkout(workout, now) {
+  const exercises = workout.exercises.map((x) => ({
+    ...x,
+    sets: x.sets.filter((set) => set.done)
+      .map((set) => ({ ...set, weight: toNumber(set.weight), reps: toNumber(set.reps) })),
+  })).filter((x) => x.sets.length);
+  return { ...workout, exercises, finishedAt: now, updatedAt: now };
 }

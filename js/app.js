@@ -1,9 +1,10 @@
 import { showExercises } from './screens/exercises.js';
 import { showSettings } from './screens/settings.js';
 import { showTemplates } from './screens/templates.js';
+import { showWorkout } from './screens/workout.js';
 
 const screens = {
-  workout: ['Тренировка', 'Здесь будет запись подходов.'],
+  workout: ['Тренировка', ''],
   templates: ['Шаблоны', ''],
   exercises: ['Упражнения', ''],
   history: ['История', 'Здесь будут прошлые тренировки.'],
@@ -28,6 +29,10 @@ async function show() {
     else link.removeAttribute('aria-current');
   }
 
+  if (name === 'workout') {
+    await showWorkout(screen, () => current === turn);
+    return;
+  }
   if (name === 'settings') {
     showSettings(screen);
     return;
