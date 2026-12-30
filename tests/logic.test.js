@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -67,4 +67,23 @@ test('удалённое упражнение не показывается, п�
   assert.equal(ownExercises([{ id: 'custom-3', deleted: true }]).length, 0);
   assert.deepEqual(ownExercises([record])[0].secondaryMuscles, []);
   assert.deepEqual(ownExercises([{ ...record, secondaryMuscles: ['triceps'] }])[0].secondaryMuscles, ['triceps']);
+});
+
+test('порядок упражнений в шаблоне меняется и не выходит за края', () => {
+  assert.deepEqual(move(['а', 'б', 'в'], 1, -1), ['б', 'а', 'в']);
+  assert.deepEqual(move(['а', 'б', 'в'], 1, 1), ['а', 'в', 'б']);
+  assert.deepEqual(move(['а', 'б'], 0, -1), ['а', 'б']);
+});
+
+test('шаблону нужны название и упражнения', () => {
+  assert.match(validateTemplate({ name: '', items: [1] }), /название/);
+  assert.match(validateTemplate({ name: 'День А', items: [] }), /упражнение/);
+  assert.equal(validateTemplate({ name: 'День А', items: [1] }), '');
+});
+
+test('поиск находит по началу слова, а не по середине', () => {
+  const x = { name: 'Push-Up', nameRu: 'Отжимания' };
+  assert.equal(matchesQuery(x, 'о'), true);
+  assert.equal(matchesQuery(x, 'up '), true);
+  assert.equal(matchesQuery(x, 'жим'), false);
 });

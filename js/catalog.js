@@ -1,0 +1,39 @@
+// Полный список упражнений: база плюс свои
+import { getAll } from './db.js';
+import { MUSCLES, EQUIPMENT } from './labels.js';
+import { ownExercises } from './logic.js';
+import { getPref } from './prefs.js';
+
+let library;
+
+async function json(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  return response.json();
+}
+
+function loadLibrary() {
+  library ??= Promise.all([json('data/exercises.json'), json('data/names-ru.json')])
+    .then(([list, namesRu]) => list.map((x) => ({ ...x, nameRu: namesRu[x.id] })))
+    .catch((error) => {
+      library = undefined;
+      throw error;
+    });
+  return library;
+}
+
+export async function loadExercises() {
+  const [list, own] = await Promise.all([loadLibrary(), getAll('exercises')]);
+  return [...list, ...ownExercises(own)];
+}
+
+export const lang = () => getPref('lang', 'ru');
+export const title = (x) => (lang() === 'ru' && x.nameRu) || x.name;
+export const byTitle = (a, b) => title(a).localeCompare(title(b), lang(), { ignorePunctuation: true });
+export const names = (keys) => keys.map((key) => MUSCLES[key] ?? key).join(', ');
+export const muscleLines = (x) => [
+  x.primaryMuscles.length ? `Основные: ${names(x.primaryMuscles)}` : '',
+  x.secondaryMuscles.length ? `Вспомогательные: ${names(x.secondaryMuscles)}` : '',
+].filter(Boolean);
+export const summary = (x) => [names(x.primaryMuscles), EQUIPMENT[x.equipment], x.custom ? 'своё' : '']
+  .filter(Boolean).join(' · ');

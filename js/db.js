@@ -3,9 +3,21 @@ let opening;
 
 function open() {
   opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('flexyfit', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('exercises', { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
+    const request = indexedDB.open('flexyfit', 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      for (const name of ['exercises', 'templates']) {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
+      }
+    };
+    request.onsuccess = () => {
+      // не мешаем новой версии приложения обновить хранилище
+      request.result.onversionchange = () => {
+        request.result.close();
+        opening = undefined;
+      };
+      resolve(request.result);
+    };
     request.onerror = () => {
       opening = undefined;
       reject(request.error);

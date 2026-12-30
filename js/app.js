@@ -1,9 +1,10 @@
 import { showExercises } from './screens/exercises.js';
 import { showSettings } from './screens/settings.js';
+import { showTemplates } from './screens/templates.js';
 
 const screens = {
   workout: ['Тренировка', 'Здесь будет запись подходов.'],
-  templates: ['Шаблоны', 'Здесь будут ваши шаблоны тренировок.'],
+  templates: ['Шаблоны', ''],
   exercises: ['Упражнения', ''],
   history: ['История', 'Здесь будут прошлые тренировки.'],
   settings: ['Настройки', ''],
@@ -29,6 +30,10 @@ async function show() {
 
   if (name === 'settings') {
     showSettings(screen);
+    return;
+  }
+  if (name === 'templates') {
+    await showTemplates(screen, decodeURIComponent(rest[0] ?? ''), () => current === turn);
     return;
   }
   if (name !== 'exercises') {

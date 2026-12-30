@@ -11,3 +11,32 @@ export function select(label, value, options, onChange) {
   if (onChange) node.addEventListener('change', () => onChange(node.value));
   return node;
 }
+
+// Удаление в два нажатия: второе подтверждает
+export function deleteButton(question, onConfirm) {
+  const remove = el('button', { type: 'button', className: 'danger', textContent: 'Удалить' });
+  const cancel = el('button', { type: 'button', textContent: 'Не удалять', hidden: true });
+  const warning = el('p', { className: 'error', role: 'alert' });
+  let confirming = false;
+  const setConfirming = (value) => {
+    confirming = value;
+    remove.textContent = value ? 'Да, удалить навсегда' : 'Удалить';
+    cancel.hidden = !value;
+    warning.textContent = value ? question : '';
+  };
+  cancel.addEventListener('click', () => setConfirming(false));
+  remove.addEventListener('click', async () => {
+    if (!confirming) {
+      setConfirming(true);
+      return;
+    }
+    remove.disabled = true;
+    try {
+      await onConfirm();
+    } catch {
+      remove.disabled = false;
+      warning.textContent = 'Не удалось удалить. Попробуйте ещё раз.';
+    }
+  });
+  return [warning, remove, cancel];
+}
