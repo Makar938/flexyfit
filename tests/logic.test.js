@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -118,4 +118,18 @@ test('после завершения остаются только отмече
   ] }, 'now');
   assert.equal(result.finishedAt, 'now');
   assert.deepEqual(result.exercises, [{ sets: [{ weight: 22.5, reps: 8, done: true }] }]);
+});
+
+test('разминочный подход встаёт перед рабочими, рабочий повторяет последний', () => {
+  const sets = [{ weight: 50, reps: 8, warmup: false, done: true }];
+  const withWarmup = addSet(addSet(sets, true), true);
+  assert.deepEqual(withWarmup.map((x) => x.warmup), [true, true, false]);
+  assert.deepEqual(addSet(withWarmup, false).at(-1), { weight: 50, reps: 8, warmup: false, done: false });
+});
+
+test('подходы отмечаются и снимаются по очереди', () => {
+  const sets = [{ done: true }, { done: false }, { done: false }];
+  assert.deepEqual(sets.map((_, i) => canToggle(sets, i)), [true, true, false]);
+  const two = [{ done: true }, { done: true }];
+  assert.deepEqual(two.map((_, i) => canToggle(two, i)), [false, true]);
 });

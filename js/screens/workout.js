@@ -3,7 +3,7 @@ import { getAll, put } from '../db.js';
 import { el, deleteButton } from '../dom.js';
 import { picker } from '../picker.js';
 import {
-  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, MAX_SETS, MAX_REPS, MAX_WEIGHT,
+  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, addSet, lastSetIndex, canToggle, MAX_SETS,
 } from '../logic.js';
 
 const button = (text, onClick, props = {}) => {
@@ -65,7 +65,6 @@ function renderActive(root, workout, workouts, all, finished) {
   const list = el('ol', { className: 'items' });
   const error = el('p', { className: 'error', role: 'alert' });
   const adder = el('div', {});
-  let selected;
   let replacing;
 
   const save = async () => {
@@ -76,111 +75,123 @@ function renderActive(root, workout, workouts, all, finished) {
       error.textContent = 'Не удалось сохранить. Не закрывайте приложение и повторите действие.';
     }
   };
-  const change = () => { save(); draw(); };
-  const firstOpen = (from = 0) => {
-    const order = [...workout.exercises.slice(from), ...workout.exercises.slice(0, from)];
-    return order.flatMap((x) => x.sets).find((x) => !x.done);
-  };
+  const change = () => { error.textContent = ''; save(); draw(); };
 
-  const panel = (exercise, set, index, summary) => {
-    const field = (key, label, step, min, max) => {
+  const setRow = (exercise, set, label) => {
+    const field = (key, name, mode) => {
       const input = el('input', {
-        value: String(set[key] ?? '').replace('.', ','), autocomplete: 'off', placeholder: '—', ariaLabel: label,
-        inputMode: key === 'reps' ? 'numeric' : 'decimal',
+        value: String(set[key] ?? '').replace('.', ','), autocomplete: 'off', placeholder: '—',
+        inputMode: mode, ariaLabel: `${name}, подход ${label}`,
       });
-      const update = (value) => { set[key] = value; summary.textContent = setText(set); error.textContent = ''; save(); };
-      input.addEventListener('input', () => update(input.value));
+      input.addEventListener('input', () => { set[key] = input.value; error.textContent = ''; save(); });
       input.addEventListener('focus', () => input.select());
-      const nudge = (delta) => {
-        const value = Math.min(max, Math.max(min, (toNumber(set[key]) || 0) + delta));
-        input.value = String(value).replace('.', ',');
-        update(value);
-      };
-      return el('div', { className: 'stepper' },
-        el('small', { textContent: label }),
-        button(`−${String(step).replace('.', ',')}`, () => nudge(-step), { ariaLabel: `${label}: меньше` }),
-        input,
-        button(`+${String(step).replace('.', ',')}`, () => nudge(step), { ariaLabel: `${label}: больше` }));
+      return input;
     };
-    const toggle = button(set.done ? 'Отменить отметку' : '✓ Подход сделан', () => {
+    const check = button('✓', () => {
       if (!set.done) {
         error.textContent = setsError([{ weight: toNumber(set.weight), reps: toNumber(set.reps) }]);
-        if (error.textContent) return;
-      }
-      set.done = !set.done;
-      if (set.done) {
+        if (error.textContent) {
+          // сообщение показываем рядом с упражнением, а не в конце страницы
+          check.closest('li').append(error);
+          return;
+        }
         // в следующих пустых подходах вес повторяется, чтобы не вводить его снова
         for (const next of exercise.sets.slice(exercise.sets.indexOf(set) + 1)) {
-          if (!next.done && !String(next.weight ?? '').trim()) next.weight = set.weight;
+          if (!next.done && next.warmup === set.warmup && !String(next.weight ?? '').trim()) next.weight = set.weight;
         }
       }
-      if (set.done) selected = firstOpen(index) ?? set;
+      set.done = !set.done;
       change();
-      list.querySelector('.panel')?.scrollIntoView({ block: 'nearest' });
-    }, { className: set.done ? 'toggle' : 'toggle primary' });
-    const warmup = el('input', { type: 'checkbox', checked: set.warmup });
-    warmup.addEventListener('change', () => { set.warmup = warmup.checked; change(); });
-    return el('div', { className: 'panel' },
-      field('weight', 'Вес, кг', 2.5, 0, MAX_WEIGHT),
-      field('reps', 'Повторения', 1, 1, MAX_REPS),
-      toggle,
-      el('label', { className: 'check' }, warmup, 'Разминочный'),
-      exercise.sets.length > 1 ? button('Убрать подход', () => {
-        exercise.sets.splice(exercise.sets.indexOf(set), 1);
-        selected = firstOpen(index);
+    }, {
+      className: 'check-set',
+      ariaLabel: `Подход ${label} выполнен`,
+      ariaPressed: String(set.done),
+      disabled: !canToggle(exercise.sets, exercise.sets.indexOf(set)),
+    });
+    return el('div', { className: `set${set.done ? ' done' : ''}` },
+      el('b', { textContent: label }), field('weight', 'Вес', 'decimal'), field('reps', 'Повторения', 'numeric'), check);
+  };
+
+  const actions = (exercise, index, menu) => {
+    const item = (text, action, disabled = false) => button(text, () => { menu.hidePopover(); action(); }, { disabled });
+    const add = (warmup) => () => {
+      exercise.sets = addSet(exercise.sets, warmup);
+      exercise.collapsed = false;
+      change();
+    };
+    // удаляется последний подход своего вида; выполненный только после подтверждения
+    const remove = (text, warmup) => {
+      const at = lastSetIndex(exercise.sets, warmup);
+      return confirmButton(text, () => (exercise.sets[at]?.done ? 'Он выполнен. Точно удалить?' : ''), () => {
+        menu.hidePopover();
+        exercise.sets.splice(at, 1);
         change();
-      }, { className: 'danger' }) : '');
+      }, { disabled: at < 0 || exercise.sets.length <= 1 });
+    };
+    const full = exercise.sets.length >= MAX_SETS;
+    return [
+      item('Добавить подход', add(false), full),
+      remove('Удалить подход', false),
+      // после начала рабочих подходов разминка уже не нужна
+      item('Добавить разминочный подход', add(true), full || exercise.sets.some((x) => !x.warmup && x.done)),
+      remove('Удалить разминочный подход', true),
+      item('Заменить упражнение', () => { replacing = exercise; exercise.collapsed = false; draw(); }),
+      confirmButton('Удалить упражнение',
+        () => (exercise.sets.some((x) => x.done) ? 'Есть выполненные подходы. Точно удалить?' : ''),
+        () => { menu.hidePopover(); workout.exercises.splice(index, 1); change(); },
+        { className: 'danger' }),
+    ];
   };
 
   const exerciseItem = (exercise, index) => {
     const known = byId.get(exercise.exerciseId);
-    const previous = lastSets(workouts, exercise.exerciseId);
-    let number = 0;
-    const rows = exercise.sets.flatMap((set) => {
-      const label = set.warmup ? 'Р' : String(++number);
-      const summary = el('span', { textContent: setText(set) });
-      const row = button('', () => { selected = selected === set ? undefined : set; draw(); },
-        { className: `row${set.done ? ' done' : ''}${selected === set ? ' selected' : ''}` });
-      row.append(el('b', { textContent: label }), summary, el('b', { textContent: set.done ? '✓' : '' }));
-      return selected === set ? [row, panel(exercise, set, index, summary)] : [row];
+    const name = known ? title(known) : exercise.name;
+    const open = !exercise.collapsed;
+    const done = exercise.sets.filter((x) => x.done).length;
+
+    const head = button('', () => { exercise.collapsed = open; save(); draw(); },
+      { className: 'head', ariaExpanded: String(open) });
+    head.append(
+      el('i', { textContent: open ? '▾' : '▸' }),
+      el('span', {},
+        el('span', { textContent: name }),
+        el('small', { textContent: `Выполнено ${done} из ${exercise.sets.length}` })));
+    const menu = el('div', { className: 'menu', popover: 'auto' });
+    const dots = button('⋮', () => menu.togglePopover(), { className: 'dots', ariaLabel: `Действия: ${name}` });
+    // содержимое строится заново, чтобы не оставались старые вопросы подтверждения
+    menu.addEventListener('beforetoggle', (event) => {
+      if (event.newState === 'open') menu.replaceChildren(el('p', { textContent: name }), ...actions(exercise, index, menu));
     });
+    const header = el('div', { className: 'exercise' }, head, dots, menu);
+    if (!open) return el('li', {}, header);
+
+    const previous = lastSets(workouts, exercise.exerciseId);
     const note = el('input', {
-      value: exercise.note, maxLength: 200, placeholder: 'Заметка к упражнению', ariaLabel: 'Заметка к упражнению',
+      value: exercise.note, maxLength: 200, placeholder: 'Заметка', ariaLabel: 'Заметка к упражнению',
     });
     note.addEventListener('input', () => { exercise.note = note.value; save(); });
-    const hasDone = () => exercise.sets.some((x) => x.done);
-    return el('li', {},
-      el('span', { textContent: known ? title(known) : exercise.name }),
-      ...(known ? muscleLines(known) : []).map((text) => el('small', { textContent: text })),
-      previous ? el('small', { textContent: `В прошлый раз: ${previous.map(setText).join(', ')}` }) : '',
-      ...rows,
-      button('+ Подход', () => {
-        const last = exercise.sets.at(-1);
-        selected = { weight: last?.weight ?? null, reps: last?.reps ?? 10, warmup: false, done: false };
-        exercise.sets.push(selected);
-        change();
-      }, { className: 'add-set', disabled: exercise.sets.length >= MAX_SETS }),
-      note,
-      el('div', { className: 'controls' },
-        button(replacing === exercise ? 'Отмена замены' : 'Заменить', () => {
-          replacing = replacing === exercise ? undefined : exercise;
-          draw();
-        }, { className: 'wide' }),
-        confirmButton('Убрать', () => (hasDone() ? 'Точно убрать с подходами?' : ''), () => {
-          workout.exercises.splice(index, 1);
-          selected = firstOpen();
-          change();
-        }, { className: 'wide danger' })),
-      replacing === exercise ? picker(all, (x) => {
+    let number = 0;
+    const swap = replacing === exercise ? [
+      button('Отмена замены', () => { replacing = undefined; draw(); }),
+      picker(all, (x) => {
         const next = newExercise(x.id, title(x), workouts, null);
-        // уже сделанные подходы остаются за старым упражнением
+        // уже выполненные подходы остаются за старым упражнением
         const kept = exercise.sets.filter((set) => set.done);
         exercise.sets = kept;
         workout.exercises.splice(index, 1, ...(kept.length ? [exercise, next] : [next]));
         replacing = undefined;
-        selected = next.sets[0];
         change();
-      }) : '');
+      }),
+    ] : [];
+    return el('li', {},
+      header,
+      ...(known ? muscleLines(known) : []).map((text) => el('small', { textContent: text })),
+      previous ? el('small', { textContent: `В прошлый раз: ${previous.map(setText).join(', ')}` }) : '',
+      ...swap,
+      el('div', { className: 'set titles' },
+        el('small', { textContent: '№' }), el('small', { textContent: 'Вес, кг' }), el('small', { textContent: 'Повторения' })),
+      ...exercise.sets.map((set) => setRow(exercise, set, set.warmup ? 'Р' : String(++number))),
+      note);
   };
 
   function draw() {
@@ -195,9 +206,7 @@ function renderActive(root, workout, workouts, all, finished) {
     }
     open.textContent = 'Готово, закрыть список';
     adder.replaceChildren(picker(all, (x) => {
-      const next = newExercise(x.id, title(x), workouts, null);
-      workout.exercises.push(next);
-      selected = next.sets[0];
+      workout.exercises.push(newExercise(x.id, title(x), workouts, null));
       change();
     }));
   });
@@ -212,6 +221,7 @@ function renderActive(root, workout, workouts, all, finished) {
     return left && sets().some((x) => x.done) ? `Не отмечено: ${left}. Они не сохранятся. Завершить?` : '';
   }, async () => {
     const record = finishWorkout(workout, new Date().toISOString());
+    finish.before(error);
     error.textContent = record.exercises.length
       ? setsError(record.exercises.flatMap((x) => x.sets))
       : 'Отметьте хотя бы один подход или отмените тренировку.';
@@ -228,7 +238,6 @@ function renderActive(root, workout, workouts, all, finished) {
     finished();
   }, { className: 'primary' });
 
-  selected = firstOpen();
   draw();
   root.replaceChildren(el('div', { className: 'form' },
     el('p', { textContent: `${workout.name || 'Тренировка'} · начата в ${time(workout.startedAt)}` }),

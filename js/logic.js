@@ -106,10 +106,30 @@ export function plannedSets(planned, previous) {
 
 // Остаются только отмеченные подходы, введённый текст становится числами
 export function finishWorkout(workout, now) {
-  const exercises = workout.exercises.map((x) => ({
+  const exercises = workout.exercises.map(({ collapsed, ...x }) => ({
     ...x,
     sets: x.sets.filter((set) => set.done)
       .map((set) => ({ ...set, weight: toNumber(set.weight), reps: toNumber(set.reps) })),
   })).filter((x) => x.sets.length);
   return { ...workout, exercises, finishedAt: now, updatedAt: now };
 }
+
+export const lastSetIndex = (sets, warmup) => sets.findLastIndex((x) => Boolean(x.warmup) === warmup);
+
+// Разминочный встаёт после других разминочных, рабочий в конец и повторяет последний рабочий
+export function addSet(sets, warmup) {
+  const last = sets[lastSetIndex(sets, false)];
+  const set = {
+    weight: warmup ? null : last?.weight ?? null,
+    reps: warmup ? DEFAULT_REPS : last?.reps ?? DEFAULT_REPS,
+    warmup,
+    done: false,
+  };
+  const at = warmup ? lastSetIndex(sets, true) + 1 : sets.length;
+  return sets.toSpliced(at, 0, set);
+}
+
+// Подходы отмечаются по порядку, а отметка снимается только с последнего выполненного
+export const canToggle = (sets, index) => (sets[index].done
+  ? !sets.slice(index + 1).some((x) => x.done)
+  : sets.slice(0, index).every((x) => x.done));
