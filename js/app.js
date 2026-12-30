@@ -22,3 +22,9 @@ function show() {
 
 addEventListener('hashchange', show);
 show();
+
+// На компьютере копия не нужна (мешает видеть изменения); для проверки: ?sw=1
+const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+if ('serviceWorker' in navigator && (!local || location.search === '?sw=1')) {
+  navigator.serviceWorker.register('sw.js');
+}

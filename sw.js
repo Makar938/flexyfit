@@ -1,0 +1,39 @@
+// Хранит копию приложения на телефоне, чтобы оно открывалось без сети.
+// VERSION меняется при любом изменении файлов: это проверяет tests/sw.test.js.
+const VERSION = '11b64a27';
+const CACHE = `flexyfit-${VERSION}`;
+const FILES = [
+  './',
+  'index.html',
+  'css/app.css',
+  'js/app.js',
+  'manifest.webmanifest',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) =>
+      cache.addAll(FILES.map((url) => new Request(url, { cache: 'reload' })))),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith('flexyfit-') && key !== CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== location.origin) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const saved = await cache.match(event.request, { ignoreSearch: true });
+    return saved ?? fetch(event.request);
+  })());
+});

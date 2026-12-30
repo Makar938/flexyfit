@@ -1,2 +1,6 @@
 .env
 .claude/settings.local.json
+
+# Рабочие заметки: только на этом компьютере
+CLAUDE.md
+docs/
