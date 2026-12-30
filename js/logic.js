@@ -109,7 +109,7 @@ export function finishWorkout(workout, now) {
   const exercises = workout.exercises.map(({ collapsed, ...x }) => ({
     ...x,
     sets: x.sets.filter((set) => set.done)
-      .map((set) => ({ ...set, weight: toNumber(set.weight), reps: toNumber(set.reps) })),
+      .map(({ rest, ...set }) => ({ ...set, weight: toNumber(set.weight), reps: toNumber(set.reps) })),
   })).filter((x) => x.sets.length);
   return { ...workout, exercises, finishedAt: now, updatedAt: now };
 }
@@ -133,3 +133,6 @@ export function addSet(sets, warmup) {
 export const canToggle = (sets, index) => (sets[index].done
   ? !sets.slice(index + 1).some((x) => x.done)
   : sets.slice(0, index).every((x) => x.done));
+
+// 95 секунд → «1:35»
+export const clock = (seconds) => `${String(Math.floor(Math.max(0, seconds) / 60)).padStart(2, '0')}:${String(Math.max(0, seconds) % 60).padStart(2, '0')}`;

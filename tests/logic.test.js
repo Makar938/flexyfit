@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -113,7 +113,7 @@ test('вес берётся с прошлого раза без разминки
 
 test('после завершения остаются только отмеченные подходы', () => {
   const result = finishWorkout({ exercises: [
-    { sets: [{ weight: '22,5', reps: '8', done: true }, { weight: 1, reps: 1, done: false }] },
+    { sets: [{ weight: '22,5', reps: '8', done: true, rest: { end: 1 } }, { weight: 1, reps: 1, done: false }] },
     { sets: [{ weight: null, reps: 10, done: false }] },
   ] }, 'now');
   assert.equal(result.finishedAt, 'now');
@@ -132,4 +132,8 @@ test('подходы отмечаются и снимаются по очере�
   assert.deepEqual(sets.map((_, i) => canToggle(sets, i)), [true, true, false]);
   const two = [{ done: true }, { done: true }];
   assert.deepEqual(two.map((_, i) => canToggle(two, i)), [false, true]);
+});
+
+test('время отдыха в минутах и секундах', () => {
+  assert.deepEqual([120, 95, 5, -3].map(clock), ['02:00', '01:35', '00:05', '00:00']);
 });

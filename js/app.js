@@ -1,7 +1,9 @@
+import { getAll } from './db.js';
 import { showExercises } from './screens/exercises.js';
 import { showSettings } from './screens/settings.js';
 import { showTemplates } from './screens/templates.js';
 import { showWorkout } from './screens/workout.js';
+import { keepAwake } from './timer.js';
 
 const screens = {
   workout: ['Тренировка', ''],
@@ -16,13 +18,23 @@ let leave;
 
 async function show() {
   const [wanted, ...rest] = location.hash.slice(1).split('/');
-  const name = Object.hasOwn(screens, wanted) ? wanted : 'workout';
-  const [title, text] = screens[name];
   const screen = document.getElementById('screen');
   const current = ++turn;
+  let name = Object.hasOwn(screens, wanted) ? wanted : 'workout';
+  // пока идёт тренировка, другие разделы закрыты (в том числе кнопкой «назад»)
+  if (name !== 'workout') {
+    const workouts = await getAll('workouts').catch(() => []);
+    if (current !== turn) return;
+    if (workouts.some((x) => !x.deleted && !x.finishedAt && !x.paused)) {
+      history.replaceState(null, '', '#workout');
+      name = 'workout';
+    }
+  }
+  const [title, text] = screens[name];
 
   leave?.();
   leave = undefined;
+  keepAwake(false);
   document.getElementById('title').textContent = title;
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');

@@ -12,6 +12,26 @@ export function select(label, value, options, onChange) {
   return node;
 }
 
+// Время в двух полях: минуты и секунды
+export function durationInput(seconds, onChange) {
+  const two = (value) => String(value).padStart(2, '0');
+  const field = (label, value) => el('input', {
+    value: two(value), inputMode: 'numeric', maxLength: 2, autocomplete: 'off', ariaLabel: label,
+  });
+  const minutes = field('Минуты отдыха', Math.floor(seconds / 60));
+  const rest = field('Секунды отдыха', seconds % 60);
+  for (const input of [minutes, rest]) {
+    // выделение после касания, чтобы новые цифры заменяли старые
+    input.addEventListener('focus', () => setTimeout(() => input.select()));
+    input.addEventListener('input', () => {
+      input.value = input.value.replace(/\D/g, '');
+      onChange(Number(minutes.value) * 60 + Number(rest.value));
+    });
+    input.addEventListener('blur', () => { input.value = two(input.value); });
+  }
+  return el('span', { className: 'duration' }, minutes, ':', rest);
+}
+
 // Удаление в два нажатия: второе подтверждает
 export function deleteButton(question, onConfirm, label = 'Удалить') {
   const remove = el('button', { type: 'button', className: 'danger', textContent: label });

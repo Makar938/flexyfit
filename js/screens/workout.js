@@ -1,10 +1,11 @@
 import { loadExercises, title, muscleLines } from '../catalog.js';
 import { getAll, put } from '../db.js';
-import { el, deleteButton } from '../dom.js';
+import { el, deleteButton, durationInput } from '../dom.js';
 import { picker } from '../picker.js';
 import {
-  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, addSet, lastSetIndex, canToggle, MAX_SETS,
+  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, addSet, lastSetIndex, canToggle, clock, MAX_SETS,
 } from '../logic.js';
+import { arm, autoRest, keepAwake, prime, restSeconds, REST_ENABLED } from '../timer.js';
 
 const button = (text, onClick, props = {}) => {
   const node = el('button', { type: 'button', textContent: text, ...props });
@@ -27,6 +28,13 @@ function confirmButton(text, ask, action, props) {
   return node;
 }
 
+// Обновляет надпись, пока она на экране
+function live(node, update) {
+  update();
+  const timer = setInterval(() => (node.isConnected ? update() : clearInterval(timer)), 500);
+  return node;
+}
+
 const setText = ({ weight, reps }) => {
   const kg = String(weight ?? '').trim();
   return `${kg ? `${kg.replace('.', ',')} кг × ` : ''}${reps ?? '—'}${kg ? '' : ' повт.'}`;
@@ -35,7 +43,10 @@ const time = (iso) => new Date(iso).toLocaleTimeString('ru', { hour: '2-digit', 
 const day = (iso) => new Date(iso).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 
 function newExercise(id, name, workouts, planned) {
-  return { exerciseId: id, name, note: '', sets: plannedSets(planned, lastSets(workouts, id)) };
+  // своё время отдыха запоминается с прошлой тренировки
+  const rest = workouts.filter((x) => x.finishedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .flatMap((x) => x.exercises).find((x) => x.exerciseId === id && x.rest != null)?.rest;
+  return { exerciseId: id, name, note: '', ...(rest != null ? { rest } : {}), sets: plannedSets(planned, lastSets(workouts, id)) };
 }
 
 function renderStart(root, templates, workouts, all, begin) {
@@ -101,6 +112,13 @@ function renderActive(root, workout, workouts, all, finished) {
         }
       }
       set.done = !set.done;
+      // отдых показывается только после только что отмеченного подхода
+      for (const other of workout.exercises.flatMap((x) => x.sets)) delete other.rest;
+      if (REST_ENABLED && set.done && workout.exercises.some((x) => x.sets.some((other) => !other.done))) {
+        prime();
+        const length = exercise.rest ?? restSeconds();
+        set.rest = { end: autoRest() && length ? Date.now() + length * 1000 : null };
+      }
       change();
     }, {
       className: 'check-set',
@@ -110,6 +128,42 @@ function renderActive(root, workout, workouts, all, finished) {
     });
     return el('div', { className: `set${set.done ? ' done' : ''}` },
       el('b', { textContent: label }), field('weight', 'Вес', 'decimal'), field('reps', 'Повторения', 'numeric'), check);
+  };
+
+  const restRow = (exercise, set) => {
+    const { end, left: paused } = set.rest;
+    const seconds = () => exercise.rest ?? restSeconds();
+    const row = el('div', { className: 'rest' });
+    const run = (length) => () => {
+      prime();
+      set.rest = { end: Date.now() + length() * 1000 };
+      change();
+    };
+    if (paused) {
+      row.append(el('span', { textContent: `Пауза ${clock(paused)}` }),
+        button('Продолжить', run(() => paused)),
+        button('Сбросить', () => { set.rest = { end: null }; change(); }));
+      return row;
+    }
+    if (!end) {
+      // при 00:00 таймер не ставится
+      const start = button('Запустить', run(seconds), { disabled: !seconds() });
+      row.append(el('span', { textContent: 'Отдых' }),
+        durationInput(seconds(), (value) => { exercise.rest = value; start.disabled = !value; save(); }),
+        start);
+      return row;
+    }
+    const text = el('span', {});
+    const stop = button('Остановить', () => {
+      set.rest = { end: null, left: Math.max(1, Math.ceil((end - Date.now()) / 1000)) };
+      change();
+    });
+    row.append(text, stop);
+    return live(row, () => {
+      const left = Math.ceil((end - Date.now()) / 1000);
+      text.textContent = left <= 0 ? 'Пора делать следующий подход' : `Отдых ${clock(left)}`;
+      stop.hidden = left <= 0;
+    });
   };
 
   const actions = (exercise, index, menu) => {
@@ -190,12 +244,16 @@ function renderActive(root, workout, workouts, all, finished) {
       ...swap,
       el('div', { className: 'set titles' },
         el('small', { textContent: '№' }), el('small', { textContent: 'Вес, кг' }), el('small', { textContent: 'Повторения' })),
-      ...exercise.sets.map((set) => setRow(exercise, set, set.warmup ? 'Р' : String(++number))),
+      ...exercise.sets.flatMap((set) => [
+        setRow(exercise, set, set.warmup ? 'Р' : String(++number)),
+        REST_ENABLED && set.rest ? restRow(exercise, set) : '',
+      ]),
       note);
   };
 
   function draw() {
     list.replaceChildren(...workout.exercises.map(exerciseItem));
+    if (REST_ENABLED) arm(workout.exercises.flatMap((x) => x.sets).find((x) => x.rest)?.rest.end);
   }
 
   const open = button('+ Добавить упражнение', () => {
@@ -234,18 +292,84 @@ function renderActive(root, workout, workouts, all, finished) {
       error.textContent = 'Не удалось сохранить. Попробуйте ещё раз.';
       return;
     }
+    arm();
     navigator.storage?.persist?.();
     finished();
   }, { className: 'primary' });
 
+  const elapsed = el('b', {});
+  live(elapsed, () => {
+    const passed = Date.now() - Date.parse(workout.startedAt) - (workout.pausedMs ?? 0);
+    elapsed.textContent = `${Math.max(0, Math.floor(passed / 60000))} мин`;
+  });
+
+  const menu = el('div', { className: 'menu', popover: 'auto' });
+  const menuButton = button('☰', () => menu.togglePopover(), { className: 'dots', ariaLabel: 'Меню тренировки' });
+  const pause = async () => {
+    menu.hidePopover();
+    const rest = sets().find((x) => x.rest?.end);
+    if (rest) {
+      const left = Math.ceil((rest.rest.end - Date.now()) / 1000);
+      rest.rest = left > 0 ? { end: null, left } : { end: null };
+    }
+    workout.paused = true;
+    workout.pausedAt = new Date().toISOString();
+    await save();
+    finished();
+  };
+  const restart = () => {
+    menu.hidePopover();
+    for (const set of sets()) {
+      set.done = false;
+      delete set.rest;
+    }
+    workout.startedAt = new Date().toISOString();
+    workout.pausedMs = 0;
+    change();
+    startText.textContent = heading();
+  };
+  const discard = async () => {
+    menu.hidePopover();
+    await put('workouts', { id: workout.id, deleted: true, updatedAt: new Date().toISOString() });
+    finished();
+  };
+  menu.addEventListener('beforetoggle', (event) => {
+    if (event.newState !== 'open') return;
+    menu.replaceChildren(
+      el('p', { textContent: 'Тренировка' }),
+      button('Продолжить тренировку', () => menu.hidePopover()),
+      button('Сохранить и выйти', pause),
+      confirmButton('Начать заново', () => 'Снять все галочки и начать отсчёт заново?', restart),
+      confirmButton('Выйти без сохранения', () => 'Записи пропадут. Точно выйти?', discard, { className: 'danger' }));
+  });
+  const heading = () => `${workout.name || 'Тренировка'} · начало в ${time(workout.startedAt)}`;
+  const startText = el('span', { textContent: heading() });
+
   draw();
+  keepAwake(true);
   root.replaceChildren(el('div', { className: 'form' },
-    el('p', { textContent: `${workout.name || 'Тренировка'} · начата в ${time(workout.startedAt)}` }),
-    list, open, adder, note, error, finish,
-    ...deleteButton('Отменить тренировку? Записанные подходы пропадут.', async () => {
+    el('div', { className: 'timebar' }, startText, elapsed, menuButton, menu),
+    list, open, adder, note, error, finish));
+}
+
+function renderPaused(root, workout, finished) {
+  const resume = button('Продолжить тренировку', async () => {
+    resume.disabled = true;
+    workout.pausedMs = (workout.pausedMs ?? 0) + Date.now() - Date.parse(workout.pausedAt);
+    delete workout.paused;
+    delete workout.pausedAt;
+    workout.updatedAt = new Date().toISOString();
+    await put('workouts', workout);
+    finished();
+  }, { className: 'primary' });
+  const done = workout.exercises.flatMap((x) => x.sets).filter((x) => x.done).length;
+  root.replaceChildren(el('div', { className: 'form' },
+    el('p', { textContent: `Сохранена тренировка${workout.name ? ` «${workout.name}»` : ''} от ${day(workout.startedAt)}, выполнено подходов: ${done}.` }),
+    resume,
+    ...deleteButton('Удалить сохранённую тренировку? Записи пропадут.', async () => {
       await put('workouts', { id: workout.id, deleted: true, updatedAt: new Date().toISOString() });
       finished();
-    }, 'Отменить тренировку')));
+    })));
 }
 
 export async function showWorkout(root, isCurrent) {
@@ -264,8 +388,16 @@ export async function showWorkout(root, isCurrent) {
   workouts = workouts.filter((x) => !x.deleted);
   const reload = () => { if (isCurrent()) showWorkout(root, isCurrent).then(() => scrollTo(0, 0)); };
   const active = workouts.find((x) => !x.finishedAt);
+  const training = Boolean(active) && !active.paused;
+  // во время тренировки нижние вкладки скрыты
+  document.body.classList.toggle('training', training);
+  if (!training) {
+    arm();
+    keepAwake(false);
+  }
   if (active) {
-    renderActive(root, active, workouts, all, reload);
+    if (training) renderActive(root, active, workouts, all, reload);
+    else renderPaused(root, active, reload);
     return;
   }
   renderStart(root, templates, workouts, all, async (workout) => {
