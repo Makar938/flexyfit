@@ -1,4 +1,5 @@
 import { getAll } from './db.js';
+import { showHistory } from './screens/history.js';
 import { showExercises } from './screens/exercises.js';
 import { showSettings } from './screens/settings.js';
 import { showTemplates } from './screens/templates.js';
@@ -9,7 +10,7 @@ const screens = {
   workout: ['Тренировка', ''],
   templates: ['Шаблоны', ''],
   exercises: ['Упражнения', ''],
-  history: ['История', 'Здесь будут прошлые тренировки.'],
+  history: ['История', ''],
   settings: ['Настройки', ''],
 };
 
@@ -30,7 +31,7 @@ async function show() {
       name = 'workout';
     }
   }
-  const [title, text] = screens[name];
+  const [title] = screens[name];
 
   leave?.();
   leave = undefined;
@@ -53,8 +54,8 @@ async function show() {
     await showTemplates(screen, decodeURIComponent(rest[0] ?? ''), () => current === turn);
     return;
   }
-  if (name !== 'exercises') {
-    screen.textContent = text;
+  if (name === 'history') {
+    await showHistory(screen, decodeURIComponent(rest[0] ?? ''), rest[1] ?? '', () => current === turn);
     return;
   }
   const [id = '', action = ''] = rest;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -136,4 +136,10 @@ test('подходы отмечаются и снимаются по очере�
 
 test('время отдыха в минутах и секундах', () => {
   assert.deepEqual([120, 95, 5, -3].map(clock), ['02:00', '01:35', '00:05', '00:00']);
+});
+
+test('подход одной строкой и длительность без перерывов', () => {
+  assert.equal(setText({ weight: 22.5, reps: 8 }), '22,5 кг × 8');
+  assert.equal(setText({ weight: null, reps: 10 }), '10 повт.');
+  assert.equal(durationMinutes({ startedAt: '2026-01-01T10:00:00Z', finishedAt: '2026-01-01T11:10:00Z', pausedMs: 600000 }), 60);
 });

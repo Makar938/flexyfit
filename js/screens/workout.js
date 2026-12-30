@@ -3,7 +3,7 @@ import { getAll, put } from '../db.js';
 import { el, deleteButton, durationInput } from '../dom.js';
 import { picker } from '../picker.js';
 import {
-  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, addSet, lastSetIndex, canToggle, clock, MAX_SETS,
+  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, addSet, lastSetIndex, canToggle, clock, setText, MAX_SETS,
 } from '../logic.js';
 import { arm, autoRest, keepAwake, prime, restSeconds, REST_ENABLED } from '../timer.js';
 
@@ -25,6 +25,8 @@ function confirmButton(text, ask, action, props) {
     }
     action();
   }, props);
+  // вопрос устаревает, когда подходы меняются
+  node.reset = () => { armed = false; node.textContent = text; };
   return node;
 }
 
@@ -35,10 +37,6 @@ function live(node, update) {
   return node;
 }
 
-const setText = ({ weight, reps }) => {
-  const kg = String(weight ?? '').trim();
-  return `${kg ? `${kg.replace('.', ',')} кг × ` : ''}${reps ?? '—'}${kg ? '' : ' повт.'}`;
-};
 const time = (iso) => new Date(iso).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
 const day = (iso) => new Date(iso).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 
@@ -252,6 +250,7 @@ function renderActive(root, workout, workouts, all, finished) {
   };
 
   function draw() {
+    finish.reset();
     list.replaceChildren(...workout.exercises.map(exerciseItem));
     if (REST_ENABLED) arm(workout.exercises.flatMap((x) => x.sets).find((x) => x.rest)?.rest.end);
   }
@@ -282,7 +281,7 @@ function renderActive(root, workout, workouts, all, finished) {
     finish.before(error);
     error.textContent = record.exercises.length
       ? setsError(record.exercises.flatMap((x) => x.sets))
-      : 'Отметьте хотя бы один подход или отмените тренировку.';
+      : 'Отметьте хотя бы один подход или выйдите без сохранения через меню ☰.';
     if (error.textContent) return;
     finish.disabled = true;
     try {

@@ -136,3 +136,14 @@ export const canToggle = (sets, index) => (sets[index].done
 
 // 95 секунд → «1:35»
 export const clock = (seconds) => `${String(Math.floor(Math.max(0, seconds) / 60)).padStart(2, '0')}:${String(Math.max(0, seconds) % 60).padStart(2, '0')}`;
+
+// Подход одной строкой: «22,5 кг × 8» или «10 повт.»
+export const setText = ({ weight, reps }) => {
+  const kg = String(weight ?? '').trim();
+  return `${kg ? `${kg.replace('.', ',')} кг × ` : ''}${reps ?? '—'}${kg ? '' : ' повт.'}`;
+};
+
+// Длительность тренировки в минутах без перерывов
+export const durationMinutes = ({ startedAt, finishedAt, pausedMs = 0 }) =>
+  Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt) - pausedMs) / 60000));
+
