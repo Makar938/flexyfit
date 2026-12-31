@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -151,4 +151,96 @@ test('синхронизация: побеждает более поздняя �
   const { push, pull } = newerRecords(local, remote);
   assert.deepEqual(push.map((x) => x.id), ['new', 'mine']);
   assert.deepEqual(pull, ['old', 'theirs']);
+});
+
+const at = (day) => `2026-01-${day}T10:00:00.000Z`;
+const stores = () => ({
+  exercises: [{ id: 'custom-1', name: 'Моя тяга', primaryMuscles: ['lats'], secondaryMuscles: [], equipment: 'cable', hidden: false, updatedAt: at('01') }],
+  templates: [
+    { id: 't1', name: 'День А', items: [{ exerciseId: 'a', name: 'Жим', sets: [{ weight: 50, reps: 8 }] }], updatedAt: at('02') },
+    { id: 't2', name: 'Старый', items: [{ exerciseId: 'a', name: 'Жим', sets: 3, reps: 10 }] },
+    { id: 't3', deleted: true, updatedAt: at('02') },
+  ],
+  workouts: [
+    { id: 'w1', name: '', startedAt: at('03'), finishedAt: at('03'), note: '💪', updatedAt: at('03'), exercises: [{ exerciseId: 'a', name: 'Жим', note: '', sets: [{ weight: 22.5, reps: 8, warmup: false, done: true }] }] },
+    { id: 'w2', name: '', startedAt: at('04'), finishedAt: null, note: '', updatedAt: at('04'), paused: true, pausedAt: at('04'), exercises: [{ exerciseId: 'a', name: 'Жим', note: '', sets: [{ weight: '22,5', reps: null, warmup: false, done: false }] }] },
+    { id: 'w3', name: '', startedAt: at('05'), finishedAt: null, note: '', updatedAt: at('05'), exercises: [] },
+  ],
+});
+const copy = (settings = { lang: 'en' }) => makeBackup(stores(), settings, at('10'));
+const bare = ({ updatedAt, ...x }) => x;
+
+test('копия: после восстановления на пустом телефоне записи совпадают с исходными', () => {
+  const { backup, error } = parseBackup(JSON.stringify(copy()));
+  const slash = copy();
+  slash.exercises[0].name = 'Текст \\u0000 с косой чертой';
+  assert.equal(parseBackup(JSON.stringify(slash)).error, undefined);
+  assert.equal(error, undefined);
+  assert.deepEqual(backup.settings, { lang: 'en' });
+  const { records, count } = planRestore({ exercises: [], templates: [], workouts: [] }, backup, at('20'));
+  assert.deepEqual(count, { added: 5, changed: 0, same: 0 });
+  const source = stores();
+  assert.deepEqual(records.exercises.map(bare), source.exercises.map(bare));
+  // без удалённого шаблона и без идущей тренировки
+  assert.deepEqual(records.templates.map(bare), source.templates.slice(0, 2).map(bare));
+  assert.deepEqual(records.workouts.map(bare), source.workouts.slice(0, 2).map(bare));
+});
+
+test('копия: облако не заменяет восстановленную запись более поздней', () => {
+  const { backup } = parseBackup(JSON.stringify(copy()));
+  const local = stores();
+  local.templates[0] = { ...local.templates[0], name: 'Испорчен', updatedAt: at('15') };
+  local.exercises[0] = { id: 'custom-1', deleted: true, updatedAt: at('25') };
+  local.templates.push({ id: 'new', name: 'Новый', items: [], updatedAt: at('16') });
+  const { records, count } = planRestore(local, backup, at('20'));
+  assert.deepEqual(count, { added: 1, changed: 1, same: 3 });
+  assert.equal(records.templates[0].name, 'День А');
+  assert.ok(!records.templates.some((x) => x.id === 'new'), 'новую запись не трогаем');
+  for (const kind of ['exercises', 'templates']) {
+    const remote = local[kind].filter((x) => x.id !== 'new').map((x) => ({ id: x.id, updated_at: x.updatedAt }));
+    const { push, pull } = newerRecords(records[kind], remote.filter((x) => records[kind].some((y) => y.id === x.id)));
+    assert.equal(push.length, records[kind].length);
+    assert.deepEqual(pull, []);
+  }
+});
+
+test('копия: порядок полей не считается изменением, законченная тренировка не становится незаконченной', () => {
+  const { backup } = parseBackup(JSON.stringify(copy()));
+  const local = stores();
+  local.workouts[0] = Object.fromEntries(Object.entries(local.workouts[0]).reverse());
+  const { paused, pausedAt, ...rest } = local.workouts[1];
+  local.workouts[1] = { ...rest, finishedAt: at('06') };
+  const { records, count } = planRestore(local, backup, at('20'));
+  assert.equal(count.changed, 0);
+  assert.deepEqual(records.workouts.map((x) => x.id), ['w1']);
+});
+
+test('копия: вход в аккаунт и чужие настройки из файла не принимаются', () => {
+  const { backup } = parseBackup(JSON.stringify(copy({ lang: 'de', rest: '90', session: 'x' })));
+  assert.deepEqual(backup.settings, { rest: '90' });
+});
+
+test('копия: неправильный файл отклоняется целиком', () => {
+  const broken = (change) => {
+    const data = structuredClone(copy());
+    change(data);
+    return parseBackup(JSON.stringify(data)).error;
+  };
+  assert.match(parseBackup('{"format":').error, /не читается/);
+  assert.match(parseBackup('[]').error, /не копия/);
+  assert.match(parseBackup('{"a":1}').error, /не копия/);
+  assert.match(broken((x) => { x.version = 2; }), /более новой/);
+  for (const change of [
+    (x) => { delete x.workouts; },
+    (x) => { x.workouts[0].startedAt = 'вчера'; },
+    (x) => { x.workouts[0].exercises = null; },
+    (x) => { x.workouts[0].exercises[0].sets[0].weight = {}; },
+    (x) => { delete x.workouts[1].paused; },
+    (x) => { x.templates[1].id = 't1'; },
+    (x) => { x.templates[1].items[0].sets = 1e9; },
+    (x) => { x.exercises[0].id = 'x'.repeat(101); },
+    (x) => { x.exercises[0].name = 'а\0'; },
+    (x) => { x.exercises[0].name = '\ud83d'; },
+    (x) => { x.workouts[0].note = 'я'.repeat(60000); },
+  ]) assert.match(broken(change), /повреждён/, change.toString());
 });

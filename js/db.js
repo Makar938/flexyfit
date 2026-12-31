@@ -45,3 +45,16 @@ export async function put(store, value) {
   dispatchEvent(new Event('flexyfit-saved'));
   return key;
 }
+// Все записи сохраняются вместе: при ошибке не меняется ни одна
+export async function putAll(records) {
+  const db = await open();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction(Object.keys(records), 'readwrite');
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(transaction.error);
+    for (const [store, list] of Object.entries(records)) {
+      for (const value of list) transaction.objectStore(store).put(value);
+    }
+  });
+  dispatchEvent(new Event('flexyfit-saved'));
+}

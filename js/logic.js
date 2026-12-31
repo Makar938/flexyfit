@@ -157,3 +157,111 @@ export function newerRecords(local, remote) {
     pull: remote.filter((x) => !mine.has(x.id) || theirs.get(x.id) > mine.get(x.id)).map((x) => x.id),
   };
 }
+
+// Резервная копия
+const BACKUP_FORMAT = 'flexyfit-backup';
+const BACKUP_VERSION = 1;
+const KINDS = ['exercises', 'templates', 'workouts'];
+// больше облако не примет, а из-за одной такой записи остановилась бы вся синхронизация
+const MAX_RECORD_BYTES = 100000;
+// только эти настройки попадают в файл: вход в аккаунт туда попасть не должен
+export const BACKUP_PREFS = {
+  lang: /^(ru|en)$/, autorest: /^[01]$/, rest: /^\d{1,4}$/, signal: /^(vibrate|alarm)$/,
+};
+
+const isText = (x) => typeof x === 'string';
+const isDate = (x) => isText(x) && Number.isFinite(Date.parse(x));
+const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
+const isList = (x, check) => Array.isArray(x) && x.every(check);
+const optional = (x, check) => x === undefined || check(x);
+const isSet = (x) => isObject(x)
+  && [x.weight, x.reps].every((v) => v === undefined || v === null || isText(v) || Number.isFinite(v));
+
+const validRecord = {
+  exercises: (x) => isText(x.name) && isList(x.primaryMuscles, isText)
+    && optional(x.secondaryMuscles, (list) => isList(list, isText)) && isText(x.equipment),
+  // в старых шаблонах вместо списка подходов хранилось их число
+  templates: (x) => isText(x.name) && isList(x.items, (item) => isObject(item)
+    && isText(item.exerciseId) && isText(item.name)
+    && (Array.isArray(item.sets) ? item.sets.every(isSet)
+      : optional(item.sets, (n) => Number.isInteger(n) && n >= 0 && n <= MAX_SETS))),
+  workouts: (x) => optional(x.name, isText) && optional(x.note, isText) && isDate(x.startedAt)
+    && (isDate(x.finishedAt) || (!x.finishedAt && x.paused === true && isDate(x.pausedAt)))
+    && optional(x.pausedMs, Number.isFinite)
+    && isList(x.exercises, (item) => isObject(item) && isText(item.exerciseId) && isText(item.name)
+      && optional(item.note, isText) && isList(item.sets, isSet)),
+};
+
+function isRecord(kind, x) {
+  if (!isObject(x) || !isText(x.id) || !x.id || x.id.length > 100 || x.deleted) return false;
+  if (!optional(x.updatedAt, isDate) || !validRecord[kind](x)) return false;
+  const text = JSON.stringify(x);
+  // нулевой символ и половинки эмодзи база не принимает
+  return new TextEncoder().encode(text).length <= MAX_RECORD_BYTES && !/(?<!\\)(\\\\)*\\u(0000|d[89a-f])/.test(text);
+}
+
+// Удалённые записи и идущая прямо сейчас тренировка в копию не входят
+export function makeBackup(stores, settings, now) {
+  const live = (kind) => stores[kind].filter((x) => !x.deleted
+    && (kind !== 'workouts' || x.finishedAt || x.paused));
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    createdAt: now,
+    settings,
+    ...Object.fromEntries(KINDS.map((kind) => [kind, live(kind)])),
+  };
+}
+
+// Возвращает { backup } или { error }: файл принимается целиком или не принимается совсем
+export function parseBackup(text) {
+  let data;
+  try {
+    data = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return { error: 'Файл не читается: он повреждён или это не копия FlexyFit.' };
+  }
+  if (!isObject(data) || data.format !== BACKUP_FORMAT) return { error: 'Это не копия FlexyFit. Выберите другой файл.' };
+  if (!Number.isInteger(data.version) || data.version < 1) return { error: 'Файл копии повреждён.' };
+  if (data.version > BACKUP_VERSION) return { error: 'Копия сделана в более новой версии приложения. Сначала обновите приложение.' };
+  if (!isDate(data.createdAt)) return { error: 'Файл копии повреждён.' };
+  for (const kind of KINDS) {
+    if (!isList(data[kind], (x) => isRecord(kind, x)) || new Set(data[kind].map((x) => x.id)).size !== data[kind].length) {
+      return { error: 'Файл копии повреждён: в нём есть неправильные записи.' };
+    }
+  }
+  const settings = Object.fromEntries(Object.entries(BACKUP_PREFS)
+    .filter(([key, allowed]) => isObject(data.settings) && isText(data.settings[key]) && allowed.test(data.settings[key]))
+    .map(([key]) => [key, data.settings[key]]));
+  return { backup: { createdAt: data.createdAt, settings, ...Object.fromEntries(KINDS.map((kind) => [kind, data[kind]])) } };
+}
+
+// Содержимое без времени правки; облако меняет порядок полей, поэтому сортируем их
+const content = ({ updatedAt, ...record }) => JSON.stringify(record, (key, value) => (isObject(value)
+  ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value));
+
+// Что записать при восстановлении. Записи, которых нет в файле, не трогаем.
+// Время правки становится свежим, иначе облако вернуло бы более позднюю запись.
+export function planRestore(stores, backup, now) {
+  const records = {};
+  const count = { added: 0, changed: 0, same: 0 };
+  for (const kind of KINDS) {
+    const mine = new Map(stores[kind].map((x) => [x.id, x]));
+    records[kind] = [];
+    for (const record of backup[kind]) {
+      const current = mine.get(record.id);
+      const exists = current && !current.deleted;
+      // незаконченная тренировка из файла не заменяет её же, уже законченную или идущую
+      if (exists && kind === 'workouts' && !record.finishedAt && !current.paused) {
+        count.same += 1;
+        continue;
+      }
+      if (!exists) count.added += 1;
+      else if (content(current) === content(record)) count.same += 1;
+      else count.changed += 1;
+      const stamps = [record, current].map((x) => (Date.parse(x?.updatedAt ?? 0) || 0) + 1);
+      records[kind].push({ ...record, updatedAt: new Date(Math.max(Date.parse(now), ...stamps)).toISOString() });
+    }
+  }
+  return { records, count };
+}

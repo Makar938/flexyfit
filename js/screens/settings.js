@@ -1,4 +1,6 @@
+import { getAll, putAll } from '../db.js';
 import { el, select, durationInput } from '../dom.js';
+import { BACKUP_PREFS, makeBackup, parseBackup, planRestore } from '../logic.js';
 import { getPref, setPref } from '../prefs.js';
 import { REST_ENABLED } from '../timer.js';
 import { session, signIn, signOut, state, sync } from '../sync.js';
@@ -11,6 +13,118 @@ const button = (textContent, onClick, props = {}) => {
   node.addEventListener('click', onClick);
   return node;
 };
+
+const when = (iso) => new Date(iso).toLocaleString('ru', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+async function readAll() {
+  const [exercises, templates, workouts] = await Promise.all(['exercises', 'templates', 'workouts'].map(getAll));
+  return { exercises, templates, workouts };
+}
+
+function download(text, name) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = el('a', { href: url, download: name, hidden: true });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // телефон может начать сохранение не сразу
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// restored вызывается после восстановления, чтобы показать новые настройки
+function backupBox(restored, message = '') {
+  const last = el('p', {});
+  const status = el('p', { role: 'status', textContent: message });
+  const error = el('p', { className: 'error', role: 'alert' });
+  const question = el('div', { className: 'form', hidden: true });
+  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+
+  const drawLast = () => {
+    const date = getPref('backup', '');
+    last.textContent = date ? `Последняя копия: ${when(date)}` : 'Копию в файл вы ещё не делали.';
+  };
+  const clear = () => {
+    status.textContent = '';
+    error.textContent = '';
+    question.hidden = true;
+    question.replaceChildren();
+  };
+
+  const save = button('Сохранить копию в файл', async () => {
+    clear();
+    save.disabled = true;
+    try {
+      const now = new Date();
+      const settings = Object.fromEntries(Object.keys(BACKUP_PREFS)
+        .map((key) => [key, getPref(key, null)]).filter(([, value]) => value !== null));
+      const text = JSON.stringify(makeBackup(await readAll(), settings, now.toISOString()));
+      const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((x) => String(x).padStart(2, '0')).join('-');
+      download(text, `flexyfit-${day}.json`);
+      // копия сразу проверяется так же, как при восстановлении
+      if (parseBackup(text).error) {
+        error.textContent = 'Файл создан, но проверку не прошёл: восстановиться из него не получится.';
+      } else {
+        setPref('backup', now.toISOString());
+        status.textContent = 'Файл передан на сохранение. Обычно он в папке «Загрузки».';
+      }
+      drawLast();
+    } catch {
+      error.textContent = 'Не удалось сделать копию. Попробуйте ещё раз.';
+    }
+    save.disabled = false;
+  });
+
+  const ask = async (backup) => {
+    const { count } = planRestore(await readAll(), backup, new Date().toISOString());
+    const confirm = button('Восстановить', async () => {
+      confirm.disabled = true;
+      cancel.disabled = true;
+      try {
+        // пока открыт вопрос, записи могли обновиться из облака
+        const { records } = planRestore(await readAll(), backup, new Date().toISOString());
+        await putAll(records);
+      } catch {
+        clear();
+        error.textContent = 'Не удалось восстановить. Записи не изменились, попробуйте ещё раз.';
+        return;
+      }
+      for (const [key, value] of Object.entries(backup.settings)) setPref(key, value);
+      restored('Готово: записи восстановлены.');
+    }, { className: 'primary' });
+    const cancel = button('Отмена', clear);
+    question.replaceChildren(
+      el('p', { textContent: `Копия от ${when(backup.createdAt)}. Тренировок: ${backup.workouts.length}, шаблонов: ${backup.templates.length}, своих упражнений: ${backup.exercises.length}.` }),
+      el('p', { textContent: `Будет добавлено: ${count.added}, заменено: ${count.changed}, без изменений: ${count.same}.` }),
+      el('p', { textContent: 'Записи, которых нет в файле, останутся. Заменённые записи обновятся и в облаке, вернуть их прежний вид будет нельзя.' }),
+      confirm, cancel);
+    question.hidden = false;
+    question.scrollIntoView({ block: 'nearest' });
+  };
+
+  file.addEventListener('change', async () => {
+    const [chosen] = file.files;
+    if (!chosen) return;
+    clear();
+    try {
+      const { backup, error: problem } = chosen.size > MAX_FILE_BYTES
+        ? { error: 'Файл слишком большой. Это не похоже на копию FlexyFit.' }
+        : parseBackup(await chosen.text());
+      if (problem) error.textContent = problem;
+      else await ask(backup);
+    } catch {
+      error.textContent = 'Не удалось открыть файл. Попробуйте ещё раз.';
+    }
+    // чтобы тот же файл можно было выбрать снова
+    file.value = '';
+  });
+
+  drawLast();
+  return el('div', { className: 'form' },
+    el('h3', { textContent: 'Резервная копия' }),
+    el('p', { textContent: 'Тренировки, шаблоны, свои упражнения и настройки в одном файле.' }),
+    last, save, button('Восстановить из файла', () => file.click()), file, question, status, error);
+}
 
 function cloud() {
   const box = el('div', { className: 'form' });
@@ -33,10 +147,11 @@ function cloud() {
   return box;
 }
 
-export function showSettings(root) {
+export function showSettings(root, message) {
   const auto = el('input', { type: 'checkbox', checked: getPref('autorest', '0') === '1' });
   auto.addEventListener('change', () => setPref('autorest', auto.checked ? '1' : '0'));
-  root.replaceChildren(el('div', { className: 'form' },
+  const box = el('div', { className: 'form' });
+  box.append(
     field('Названия упражнений', 'lang', 'ru', [['ru', 'Русский'], ['en', 'English']]),
     ...(REST_ENABLED ? [
       el('h3', { textContent: 'Таймер отдыха' }),
@@ -48,5 +163,7 @@ export function showSettings(root) {
       ]),
     ] : []),
     cloud(),
-  ));
+    backupBox((text) => { if (root.contains(box)) showSettings(root, text); }, message),
+  );
+  root.replaceChildren(box);
 }
