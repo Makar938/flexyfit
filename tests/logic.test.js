@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -260,4 +260,25 @@ test('шаблон из свободной тренировки: рабочие 
     ],
   });
   assert.equal(validateTemplate(template), '');
+});
+
+test('сортировка: алфавит, популярность, инвентарь', () => {
+  const list = [{ n: 'В', p: 1, equipment: 'cable' }, { n: 'А', p: 3, equipment: 'barbell' },
+    { n: 'Г', p: 0, equipment: null }, { n: 'Б', p: 2, equipment: 'barbell' }];
+  const options = { byTitle: (a, b) => a.n.localeCompare(b.n), byPopular: (a, b) => a.p - b.p, equipment: ['barbell', 'cable'] };
+  const order = (sort) => sortExercises(list, sort, options).map((x) => x.n).join('');
+  assert.equal(order('name'), 'АБВГ');
+  assert.equal(order('popular'), 'ГВБА');
+  assert.equal(order('equipment'), 'БАВГ');
+});
+
+test('фильтр: несколько мышц и несколько видов инвентаря', () => {
+  const found = filterExercises(all, { muscle: ['chest', 'biceps'], equipment: ['dumbbell', 'cable'] });
+  assert.ok(found.length > 0);
+  assert.ok(found.every((x) => ['dumbbell', 'cable'].includes(x.equipment)
+    && x.primaryMuscles.some((key) => ['chest', 'biceps'].includes(key))));
+  const each = ['chest', 'biceps'].flatMap((muscle) => ['dumbbell', 'cable']
+    .flatMap((equipment) => filterExercises(all, { muscle, equipment })));
+  assert.equal(found.length, new Set(each).size);
+  assert.equal(filterExercises(all, { muscle: [], equipment: 'all' }).length, 897);
 });

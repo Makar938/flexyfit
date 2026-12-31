@@ -5,8 +5,9 @@ import { pictures } from '../pictures.js';
 import { picker } from '../picker.js';
 import { session } from '../sync.js';
 import {
-  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, validateTemplate, addSet, lastSetIndex, canToggle, clock, setText, templateFrom, MAX_SETS,
+  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, validateTemplate, addSet, lastSetIndex, canToggle, clock, templateFrom, MAX_SETS,
 } from '../logic.js';
+import { exerciseInfo } from './exercises.js';
 import { arm, autoRest, keepAwake, prime, restSeconds, REST_ENABLED } from '../timer.js';
 
 const button = (text, onClick, props = {}) => {
@@ -33,7 +34,6 @@ function newExercise(id, name, workouts, planned) {
 }
 
 function renderStart(root, templates, workouts, all, begin) {
-  const last = workouts.filter((x) => x.finishedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
   const byId = new Map(all.map((x) => [x.id, x]));
   const start = (template) => begin({
     id: `workout-${crypto.randomUUID()}`,
@@ -46,13 +46,11 @@ function renderStart(root, templates, workouts, all, begin) {
       return newExercise(item.exerciseId, exercise ? title(exercise) : item.name, workouts, templateSets(item));
     }),
   });
-  const done = last && last.exercises.reduce((sum, x) => sum + x.sets.length, 0);
   root.replaceChildren(el('div', { className: 'form' },
     ...(templates.length
       ? templates.map((x) => button(`Начать: ${x.name}`, () => start(x)))
       : [el('a', { href: '#templates/new', className: 'button', textContent: '+ Создать шаблон' })]),
     button('Свободная тренировка', () => start(), { className: 'primary' }),
-    last ? el('p', { textContent: `Последняя тренировка: ${day(last.startedAt)}${last.name ? `, ${last.name}` : ''}, подходов: ${done}.` }) : '',
   ));
 }
 
@@ -100,6 +98,18 @@ function offerTemplate(root, record, done) {
     el('p', { textContent: 'Тренировка записана в историю. Из неё можно сделать шаблон и начинать с него в следующий раз.' }),
     button('Да, сохранить', askName, { className: 'primary' }),
     button('Нет', close)));
+  root.append(dialog);
+  dialog.showModal();
+}
+
+// Описание упражнения поверх тренировки
+function showInfo(root, exercise) {
+  const dialog = el('dialog', { className: 'dialog info', ariaLabel: title(exercise) });
+  const close = button('✕', () => dialog.close(), { className: 'dots', ariaLabel: 'Закрыть' });
+  dialog.append(close, ...exerciseInfo(exercise));
+  dialog.addEventListener('close', () => dialog.remove());
+  // касание вне окна тоже закрывает
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
   root.append(dialog);
   dialog.showModal();
 }
@@ -236,10 +246,13 @@ function renderActive(root, workout, workouts, all, finished) {
     const open = !exercise.collapsed;
     const done = exercise.sets.filter((x) => x.done).length;
 
-    const head = button('', () => { exercise.collapsed = open; save(); draw(); },
-      { className: 'head', ariaExpanded: String(open) });
+    const toggle = () => { exercise.collapsed = open; save(); draw(); };
+    const arrow = button(open ? '▾' : '▸', toggle,
+      { className: 'arrow', ariaExpanded: String(open), ariaLabel: `${open ? 'Свернуть' : 'Развернуть'}: ${name}` });
+    // у удалённого упражнения описания нет
+    const info = known ? () => showInfo(root, known) : toggle;
+    const head = button('', info, { className: 'head' });
     head.append(
-      el('i', { textContent: open ? '▾' : '▸' }),
       el('span', {},
         el('span', { textContent: name }),
         el('small', { textContent: `Выполнено ${done} из ${exercise.sets.length}` })));
@@ -249,10 +262,11 @@ function renderActive(root, workout, workouts, all, finished) {
     menu.addEventListener('beforetoggle', (event) => {
       if (event.newState === 'open') menu.replaceChildren(el('p', { textContent: name }), ...actions(exercise, index, menu));
     });
-    const header = el('div', { className: 'exercise' }, head, dots, menu);
+    const header = el('div', { className: 'exercise' }, arrow, head, dots, menu);
     if (!open) return el('li', {}, header);
 
-    const previous = lastSets(workouts, exercise.exerciseId);
+    const photo = button('', info, { className: 'photo', ariaLabel: `Описание: ${name}` });
+    photo.append(pictures(exercise.exerciseId, true));
     const note = el('input', {
       value: exercise.note, maxLength: 200, placeholder: 'Заметка', ariaLabel: 'Заметка к упражнению',
     });
@@ -272,9 +286,8 @@ function renderActive(root, workout, workouts, all, finished) {
     ] : [];
     return el('li', {},
       header,
-      pictures(exercise.exerciseId, true),
+      photo,
       ...(known ? muscleLines(known) : []).map((text) => el('small', { textContent: text })),
-      previous ? el('small', { textContent: `В прошлый раз: ${previous.map(setText).join(', ')}` }) : '',
       ...swap,
       el('div', { className: 'set titles' },
         el('small', { textContent: '№' }), el('small', { textContent: 'Вес, кг' }), el('small', { textContent: 'Повторения' })),

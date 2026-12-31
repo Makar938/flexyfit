@@ -11,16 +11,28 @@ export function matchesQuery(exercise, query) {
   return normalize(query).trim().split(/\s+/).every((word) => name.includes(` ${word}`));
 }
 
-// equipment: 'main' (основной набор), 'all' или одно значение из базы
+// muscle: одна мышца или список, подходит любая из них
+// equipment: 'main' (основной набор), 'all', одно значение из базы или список
 export function filterExercises(list, { query = '', muscle = '', equipment = 'main', hidden = false } = {}) {
+  const muscles = [muscle].flat().filter(Boolean);
   return list.filter((x) =>
     Boolean(x.hidden) === hidden
     && matchesQuery(x, query)
-    && (!muscle || x.primaryMuscles.includes(muscle))
+    && (!muscles.length || x.primaryMuscles.some((key) => muscles.includes(key)))
     && (equipment === 'all'
       || (equipment === 'main'
         ? x.custom || (MAIN_EQUIPMENT.includes(x.equipment) && MAIN_CATEGORIES.includes(x.category))
-        : x.equipment === equipment)));
+        : [equipment].flat().includes(x.equipment))));
+}
+
+// Порядок списка: 'name' (алфавит), 'equipment' (по инвентарю, внутри по популярности) или популярность
+export function sortExercises(list, sort, { byTitle, byPopular, equipment }) {
+  if (sort === 'name') return [...list].sort(byTitle);
+  if (sort === 'equipment') {
+    const rank = (x) => (equipment.indexOf(x.equipment) + 1) || equipment.length + 1;
+    return [...list].sort((a, b) => rank(a) - rank(b) || byPopular(a, b));
+  }
+  return [...list].sort(byPopular);
 }
 
 // Запись из хранилища в вид, одинаковый с упражнениями из базы

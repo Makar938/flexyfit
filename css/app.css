@@ -73,9 +73,12 @@ label { display: grid; gap: 6px; color: var(--text); }
 .error { color: var(--danger); }
 .error:empty, .added:empty, p:empty { display: none; }
 .added { color: var(--accent); }
-.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.filters input { grid-column: 1 / -1; }
-.filters + .button { margin-top: 8px; }
+/* плюс, лупа и фильтр справа от заголовка раздела */
+.tools { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 16px; display: flex; gap: 6px; }
+.icon { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
+.icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon.active { color: var(--accent); border-color: var(--accent); }
+main > input[type="search"] { margin-bottom: 8px; }
 .count { margin: 16px 0 4px; }
 fieldset { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
 legend { margin-bottom: 4px; padding: 0; color: var(--text); }
@@ -99,6 +102,8 @@ legend { margin-bottom: 4px; padding: 0; color: var(--text); }
 .pick, .items .pick { height: auto; border-radius: 0; background: none; text-align: left; }
 .list small, .items small { display: block; color: var(--muted); font-size: 0.9rem; font-weight: 400; line-height: 1.35; }
 .list small { margin-top: 3px; }
+.list .group { padding: 18px 0 6px; color: var(--accent); font: 700 1.45rem/1.1 var(--tall); contain-intrinsic-size: auto 50px; }
+.list small.added { color: var(--accent); }
 .thumb { flex: none; width: 60px; height: 60px; border-radius: 12px; background: var(--panel); overflow: hidden; }
 .items .thumb { background: var(--raise); }
 .thumb img { display: block; width: 100%; height: 100%; }
@@ -127,7 +132,9 @@ h2 + .form, .block + .form { margin-top: 12px; }
 .exercise { display: flex; align-items: center; gap: 8px; }
 .exercise .head { display: flex; flex: 1; align-items: center; gap: 8px; height: auto; padding: 0; background: none; text-align: left; }
 .exercise .head span span { display: block; font: 700 1.45rem/1.1 var(--tall); }
-.head i { width: 16px; font-style: normal; color: var(--accent); }
+.exercise .arrow { flex: none; width: 40px; margin-left: -10px; padding: 0; background: none; color: var(--accent); font-size: 1.3rem; }
+.items .photo { display: block; width: auto; min-height: 0; height: auto; padding: 0; background: none; text-align: left; }
+.photo:has(.pictures:empty) { display: none; }
 .exercise .dots, .timebar .dots { flex: none; width: 48px; padding: 0; font-size: 1.4rem; }
 .set { display: grid; grid-template-columns: 28px 1fr 1fr 52px; gap: 8px; align-items: center; margin-top: 8px; text-align: center; }
 .set.edit { grid-template-columns: 56px 1fr 1fr 52px; }
@@ -159,11 +166,20 @@ h2 + .form, .block + .form { margin-top: 12px; }
 .menu:popover-open { display: grid; gap: 8px; }
 .menu::backdrop { background: rgb(0 0 0 / 0.7); }
 .menu p { color: var(--muted); }
-.menu button { background: var(--raise); }
+.menu :is(button:not(.primary), select) { background: var(--raise); }
+.menu.filter { max-height: 88dvh; padding-bottom: 0; overflow-y: auto; overscroll-behavior: contain; }
+.menu.filter:popover-open { gap: 18px; }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.tiles button { width: auto; min-height: 44px; }
+.tiles button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+/* кнопки меню видны, пока плитки листаются */
+.bottom { position: sticky; bottom: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px; margin: 0 -14px; padding: 12px 14px 14px; background: var(--panel); }
 
 .dialog { width: min(100% - 32px, 380px); padding: 20px; border: 0; border-radius: 20px; background: var(--panel); color: var(--muted); }
 /* выше середины, чтобы клавиатура не закрыла кнопку */
 .dialog.high { margin-top: 12dvh; }
+.dialog.info { max-height: 86dvh; border: 1px solid var(--raise); background: var(--bg); overflow-y: auto; overscroll-behavior: contain; }
+.info .dots { position: sticky; z-index: 1; top: 0; float: right; width: 48px; margin: -6px -6px 6px 10px; padding: 0; }
 .dialog::backdrop { background: rgb(0 0 0 / 0.7); }
 .dialog :is(input, button:not(.primary)) { background: var(--raise); }
 
