@@ -2,6 +2,7 @@ import { loadExercises, title, muscleLines } from '../catalog.js';
 import { getAll, put } from '../db.js';
 import { el, deleteButton, durationInput, confirmButton } from '../dom.js';
 import { picker } from '../picker.js';
+import { session } from '../sync.js';
 import {
   lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, addSet, lastSetIndex, canToggle, clock, setText, MAX_SETS,
 } from '../logic.js';
@@ -331,7 +332,8 @@ function renderActive(root, workout, workouts, all, finished) {
   keepAwake(true);
   root.replaceChildren(el('div', { className: 'form' },
     el('div', { className: 'timebar' }, startText, elapsed, menuButton, menu),
-    list, open, adder, note, error, finish));
+    list, open, adder, note, error, finish,
+    session() ? el('small', { textContent: 'Пока тренировка идёт, она хранится только на этом устройстве. В облако попадёт после завершения или «Сохранить и выйти».' }) : ''));
 }
 
 function renderPaused(root, workout, finished) {

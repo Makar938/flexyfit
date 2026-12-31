@@ -5,6 +5,11 @@ import { newerRecords } from './logic.js';
 import { getPref, setPref } from './prefs.js';
 
 const STORES = ['exercises', 'templates', 'workouts'];
+const EXPIRED = 'Вход устарел. Войдите ещё раз.';
+// зависший запрос обрывается, иначе он не даёт отправить записи заново
+const TIMEOUT = 60000;
+const RETRY_FIRST = 15000;
+const RETRY_MAX = 300000;
 
 export const session = () => {
   try {
@@ -13,8 +18,15 @@ export const session = () => {
     return null;
   }
 };
-export const state = { busy: false, error: '' };
+// отметка об устаревшем входе хранится, чтобы не пропасть после закрытия приложения
+export const state = { busy: false, error: getPref('expired', '') ? EXPIRED : '' };
 const notify = () => dispatchEvent(new Event('flexyfit-cloud'));
+
+// Короткое сообщение для всех экранов; пустая строка, если всё в порядке
+export function cloudNote() {
+  if (!session()) return getPref('expired', '') ? 'Вход в облако устарел. Нажмите, чтобы войти.' : '';
+  return state.error && getPref('unsent', '') ? 'Есть записи, которые ещё не в облаке. Отправим, когда появится связь и приложение будет открыто.' : '';
+}
 
 const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -33,6 +45,7 @@ export async function signIn() {
 export function signOut() {
   setPref('session', 'null');
   setPref('synced', '');
+  setPref('expired', '');
   state.error = '';
   notify();
 }
@@ -42,6 +55,7 @@ async function token(type, body) {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT),
   });
   if (!response.ok) throw Object.assign(new Error(`auth ${response.status}`), { status: response.status });
   const data = await response.json();
@@ -52,6 +66,7 @@ async function token(type, body) {
     email: data.user?.email ?? '',
   };
   setPref('session', JSON.stringify(saved));
+  setPref('expired', '');
   return saved;
 }
 
@@ -65,6 +80,7 @@ async function finishSignIn() {
   try {
     if (!code) throw new Error(query.get('error'));
     await token('pkce', { auth_code: code, code_verifier: getPref('verifier', '') });
+    state.error = '';
   } catch {
     state.error = 'Войти не получилось. Попробуйте ещё раз.';
   }
@@ -74,6 +90,7 @@ async function finishSignIn() {
 async function api(access, query, options = {}) {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/records${query}`, {
     ...options,
+    signal: AbortSignal.timeout(TIMEOUT),
     headers: {
       apikey: SUPABASE_KEY, Authorization: `Bearer ${access}`, 'Content-Type': 'application/json', ...options.headers,
     },
@@ -128,6 +145,8 @@ async function exchange() {
 }
 
 let again = false;
+let retryTimer;
+let retryDelay = RETRY_FIRST;
 
 export async function sync() {
   if (!session()) return;
@@ -135,22 +154,31 @@ export async function sync() {
     again = true;
     return;
   }
+  clearTimeout(retryTimer);
   state.busy = true;
-  state.error = '';
   notify();
   let pulled = 0;
   try {
     do {
       again = false;
+      const unsent = getPref('unsent', '');
       pulled += await exchange();
+      // если за это время появились новые записи, отметка остаётся
+      if (getPref('unsent', '') === unsent) setPref('unsent', '');
     } while (again);
+    state.error = '';
+    retryDelay = RETRY_FIRST;
     setPref('synced', new Date().toISOString());
   } catch (error) {
     if (error.status === 400 || error.status === 401) {
       signOut();
-      state.error = 'Вход устарел. Войдите ещё раз.';
+      setPref('expired', '1');
+      state.error = EXPIRED;
     } else {
       state.error = 'Нет связи с облаком. Записи на этом устройстве сохранены и отправятся позже.';
+      // если сеть вернулась во время неудачной попытки, повторяем сразу
+      retryTimer = setTimeout(sync, again ? 1000 : retryDelay);
+      retryDelay = Math.min(retryDelay * 2, RETRY_MAX);
     }
   }
   state.busy = false;
@@ -161,6 +189,9 @@ export async function sync() {
 export async function startSync() {
   let timer;
   addEventListener('flexyfit-saved', () => {
+    setPref('unsent', crypto.randomUUID());
+    // после новой записи снова пробуем часто
+    retryDelay = RETRY_FIRST;
     clearTimeout(timer);
     timer = setTimeout(sync, 3000);
   });

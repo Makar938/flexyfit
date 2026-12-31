@@ -4,7 +4,7 @@ import { showExercises } from './screens/exercises.js';
 import { showSettings } from './screens/settings.js';
 import { showTemplates } from './screens/templates.js';
 import { showWorkout } from './screens/workout.js';
-import { startSync } from './sync.js';
+import { cloudNote, startSync } from './sync.js';
 import { keepAwake } from './timer.js';
 
 const screens = {
@@ -71,6 +71,15 @@ addEventListener('flexyfit-pulled', () => {
     || ['INPUT', 'SELECT'].includes(document.activeElement?.tagName);
   if (!busy) show();
 });
+// сообщение об облаке видно на всех экранах, кроме настроек: там оно подробнее
+const showNote = () => {
+  const note = document.getElementById('cloud-note');
+  note.textContent = cloudNote();
+  note.hidden = !note.textContent || location.hash.startsWith('#settings');
+};
+addEventListener('flexyfit-cloud', showNote);
+addEventListener('hashchange', showNote);
+showNote();
 show();
 startSync();
 
