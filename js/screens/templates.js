@@ -18,8 +18,7 @@ const exercisesText = (count) => {
 function renderList(root, templates) {
   const list = el('ul', { className: 'list' }, ...templates.map((x) => el('li', {},
     el('a', { href: `#templates/${encodeURIComponent(x.id)}` },
-      el('span', { textContent: x.name }),
-      el('small', { textContent: exercisesText(x.items.length) })))));
+      el('span', {}, x.name, el('small', { textContent: exercisesText(x.items.length) }))))));
   root.replaceChildren(
     el('a', { href: '#templates/new', className: 'button', textContent: '+ Новый шаблон' }),
     templates.length ? list : el('p', { textContent: 'Шаблонов пока нет. Создайте первый.' }),

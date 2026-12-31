@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -243,4 +243,21 @@ test('копия: неправильный файл отклоняется це�
     (x) => { x.exercises[0].name = '\ud83d'; },
     (x) => { x.workouts[0].note = 'я'.repeat(60000); },
   ]) assert.match(broken(change), /повреждён/, change.toString());
+});
+
+test('шаблон из свободной тренировки: рабочие подходы без разминки', () => {
+  const set = (weight, reps, warmup = false) => ({ weight, reps, warmup, done: true });
+  const template = templateFrom({
+    name: '', exercises: [
+      { exerciseId: 'a', name: 'А', note: 'x', rest: 60, sets: [set(20, 10, true), set(50, 8), set(52.5, 6)] },
+      { exerciseId: 'b', name: 'Б', note: '', sets: [set(null, 12, true)] },
+    ],
+  }, 'template-1', 'День 1', '2026-12-31T00:00:00.000Z');
+  assert.deepEqual(template, {
+    id: 'template-1', name: 'День 1', updatedAt: '2026-12-31T00:00:00.000Z', items: [
+      { exerciseId: 'a', name: 'А', sets: [{ weight: 50, reps: 8 }, { weight: 52.5, reps: 6 }] },
+      { exerciseId: 'b', name: 'Б', sets: [{ weight: null, reps: 12 }] },
+    ],
+  });
+  assert.equal(validateTemplate(template), '');
 });

@@ -13,6 +13,10 @@ const button = (textContent, onClick, props = {}) => {
   return node;
 };
 
+const stats = (x) => el('span', { className: 'stats' }, ...[
+  [durationMinutes(x), 'мин'], [x.exercises.length, 'упр.'], [setsCount(x), 'подх.'],
+].map(([number, text]) => el('span', {}, el('b', { textContent: number }), ` ${text}`)));
+
 function renderList(root, workouts) {
   if (!workouts.length) {
     root.replaceChildren(el('p', { textContent: 'Здесь будут завершённые тренировки.' }));
@@ -20,9 +24,7 @@ function renderList(root, workouts) {
   }
   root.replaceChildren(el('ul', { className: 'list' }, ...workouts.map((x) => el('li', {},
     el('a', { href: `#history/${x.id}` },
-      `${day(x.startedAt)}${x.name ? ` · ${x.name}` : ''}`,
-      ...[`Время: ${durationMinutes(x)} мин`, `Упражнений: ${x.exercises.length}`, `Подходов: ${setsCount(x)}`]
-        .map((text) => el('small', { textContent: text })))))));
+      el('span', {}, x.name || 'Тренировка', el('small', { textContent: day(x.startedAt) }), stats(x)))))));
 }
 
 function renderDetails(root, workout, name) {
@@ -37,8 +39,8 @@ function renderDetails(root, workout, name) {
     link('#history', '← К списку', 'back'),
     el('div', { className: 'form history' },
       el('h2', { textContent: workout.name || 'Тренировка' }),
-      el('div', {}, ...[day(workout.startedAt), `Начало: ${time(workout.startedAt)}`, `Время: ${durationMinutes(workout)} мин`]
-        .map((text) => el('p', { textContent: text }))),
+      el('p', { textContent: `${day(workout.startedAt)}, начало в ${time(workout.startedAt)}` }),
+      stats(workout),
       el('ol', { className: 'items' }, ...workout.exercises.map((x) => {
         let number = 0;
         return el('li', {},

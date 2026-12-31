@@ -2,7 +2,7 @@
 import struct, zlib
 from pathlib import Path
 
-BG, FG = (16, 18, 20), (74, 222, 128)
+BG, FG = (0, 0, 0), (200, 240, 49)
 # прямоугольники в долях стороны: x0, y0, x1, y1
 SHAPES = [
     (0.30, 0.46, 0.70, 0.54),  # гриф

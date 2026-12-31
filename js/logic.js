@@ -96,6 +96,21 @@ export function lastSets(workouts, exerciseId) {
   return null;
 }
 
+// Шаблон из законченной тренировки. Разминка в шаблон не идёт, если есть рабочие подходы
+export const templateFrom = (workout, id, name, now) => ({
+  id,
+  name,
+  items: workout.exercises.map((x) => {
+    const working = x.sets.filter((set) => !set.warmup);
+    return {
+      exerciseId: x.exerciseId,
+      name: x.name,
+      sets: (working.length ? working : x.sets).map(({ weight, reps }) => ({ weight, reps })),
+    };
+  }),
+  updatedAt: now,
+});
+
 // Подходы для новой тренировки: повторения по плану, вес с прошлого раза
 export function plannedSets(planned, previous) {
   const base = planned

@@ -120,14 +120,14 @@ function backupBox(restored, message = '') {
   });
 
   drawLast();
-  return el('div', { className: 'form' },
+  return el('div', { className: 'form block' },
     el('h3', { textContent: 'Резервная копия' }),
     el('p', { textContent: 'Тренировки, шаблоны, свои упражнения и настройки в одном файле.' }),
     last, save, button('Восстановить из файла', () => file.click()), file, question, status, error);
 }
 
 function cloud() {
-  const box = el('div', { className: 'form' });
+  const box = el('div', { className: 'form block' });
   const draw = () => {
     const user = session();
     const synced = getPref('synced', '');
@@ -152,7 +152,8 @@ export function showSettings(root, message) {
   auto.addEventListener('change', () => setPref('autorest', auto.checked ? '1' : '0'));
   const box = el('div', { className: 'form' });
   box.append(
-    field('Названия упражнений', 'lang', 'ru', [['ru', 'Русский'], ['en', 'English']]),
+    el('div', { className: 'block' }, el('h3', { textContent: 'Язык' }),
+      field('Названия упражнений', 'lang', 'ru', [['ru', 'Русский'], ['en', 'English']])),
     ...(REST_ENABLED ? [
       el('h3', { textContent: 'Таймер отдыха' }),
       el('div', { className: 'rest-default' }, el('span', { textContent: 'Время отдыха (мин : сек)' }),
@@ -164,6 +165,14 @@ export function showSettings(root, message) {
     ] : []),
     cloud(),
     backupBox((text) => { if (root.contains(box)) showSettings(root, text); }, message),
+    // авторы рисунков разрешают их использовать при условии видимой ссылки
+    el('p', {}, 'Рисунки упражнений: ',
+      el('a', { href: 'https://repdb.co', target: '_blank', rel: 'noopener', className: 'credit', textContent: 'Exercise data by RepDB (repdb.co)' }),
+      ' и ',
+      el('a', { href: 'https://github.com/everkinetic/data', target: '_blank', rel: 'noopener', className: 'credit', textContent: 'Everkinetic' }),
+      ' (',
+      el('a', { href: 'https://creativecommons.org/licenses/by-sa/4.0/', target: '_blank', rel: 'noopener', className: 'credit', textContent: 'CC BY-SA 4.0' }),
+      ', фон изменён).'),
   );
   root.replaceChildren(box);
 }

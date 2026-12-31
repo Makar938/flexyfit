@@ -1,10 +1,11 @@
 import { loadExercises, title, muscleLines } from '../catalog.js';
 import { getAll, put } from '../db.js';
 import { el, deleteButton, durationInput, confirmButton } from '../dom.js';
+import { pictures } from '../pictures.js';
 import { picker } from '../picker.js';
 import { session } from '../sync.js';
 import {
-  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, addSet, lastSetIndex, canToggle, clock, setText, MAX_SETS,
+  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, validateTemplate, addSet, lastSetIndex, canToggle, clock, setText, templateFrom, MAX_SETS,
 } from '../logic.js';
 import { arm, autoRest, keepAwake, prime, restSeconds, REST_ENABLED } from '../timer.js';
 
@@ -47,10 +48,60 @@ function renderStart(root, templates, workouts, all, begin) {
   });
   const done = last && last.exercises.reduce((sum, x) => sum + x.sets.length, 0);
   root.replaceChildren(el('div', { className: 'form' },
-    button('Пустая тренировка', () => start(), { className: 'primary' }),
-    ...templates.map((x) => button(`Начать: ${x.name}`, () => start(x))),
+    ...(templates.length
+      ? templates.map((x) => button(`Начать: ${x.name}`, () => start(x)))
+      : [el('a', { href: '#templates/new', className: 'button', textContent: '+ Создать шаблон' })]),
+    button('Свободная тренировка', () => start(), { className: 'primary' }),
     last ? el('p', { textContent: `Последняя тренировка: ${day(last.startedAt)}${last.name ? `, ${last.name}` : ''}, подходов: ${done}.` }) : '',
   ));
+}
+
+// Два окна после свободной тренировки: сохранить ли её как шаблон и под каким названием.
+// Сама тренировка к этому времени уже записана, поэтому окно можно просто закрыть
+function offerTemplate(root, record, done) {
+  const dialog = el('dialog', { className: 'dialog', ariaLabel: 'Сохранение шаблона' });
+  const close = () => dialog.close();
+  dialog.addEventListener('close', () => { dialog.remove(); done(); });
+
+  const askName = () => {
+    const name = el('input', { value: 'Тренировка', maxLength: 60, autocomplete: 'off', enterKeyHint: 'done' });
+    const error = el('p', { className: 'error', role: 'alert' });
+    const save = el('button', { type: 'submit', className: 'primary', textContent: 'Сохранить' });
+    const form = el('form', { className: 'form' },
+      el('label', {}, 'Название тренировки', name), error, save, button('Не сохранять', close));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const now = new Date().toISOString();
+      const template = templateFrom(record, `template-${crypto.randomUUID()}`, name.value.trim(), now);
+      error.textContent = validateTemplate(template);
+      if (error.textContent) return;
+      save.disabled = true;
+      try {
+        await put('templates', template);
+      } catch {
+        error.textContent = 'Не удалось сохранить. Попробуйте ещё раз.';
+        save.disabled = false;
+        return;
+      }
+      // в истории тренировка называется так же; без этого шаблон всё равно сохранён
+      await put('workouts', { ...record, name: template.name, updatedAt: now }).catch(() => {});
+      close();
+    });
+    dialog.classList.add('high');
+    dialog.replaceChildren(form);
+    // название выделено, чтобы сразу вписать своё
+    name.focus();
+    name.select();
+  };
+
+  dialog.append(el('div', { className: 'form' },
+    el('h3', { textContent: 'Сохранить как шаблон?' }),
+    el('p', { textContent: 'Тренировка записана в историю. Из неё можно сделать шаблон и начинать с него в следующий раз.' }),
+    button('Да, сохранить', askName, { className: 'primary' }),
+    button('Нет', close)));
+  root.append(dialog);
+  dialog.showModal();
 }
 
 function renderActive(root, workout, workouts, all, finished) {
@@ -221,6 +272,7 @@ function renderActive(root, workout, workouts, all, finished) {
     ] : [];
     return el('li', {},
       header,
+      pictures(exercise.exerciseId, true),
       ...(known ? muscleLines(known) : []).map((text) => el('small', { textContent: text })),
       previous ? el('small', { textContent: `В прошлый раз: ${previous.map(setText).join(', ')}` }) : '',
       ...swap,
@@ -277,7 +329,9 @@ function renderActive(root, workout, workouts, all, finished) {
     }
     arm();
     navigator.storage?.persist?.();
-    finished();
+    // без названия бывает только свободная тренировка
+    if (record.name) finished();
+    else offerTemplate(root, record, finished);
   }, { className: 'primary' });
 
   const elapsed = el('b', {});

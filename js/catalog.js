@@ -14,8 +14,14 @@ async function json(url) {
 }
 
 function loadLibrary() {
-  library ??= Promise.all([json('data/exercises.json'), json('data/names-ru.json')])
-    .then(([list, namesRu]) => list.map((x) => ({ ...x, nameRu: namesRu[x.id] })))
+  library ??= Promise.all(['data/exercises.json', 'data/names-ru.json', 'data/instructions-ru.json'].map(json))
+    .then(([list, namesRu, stepsRu]) => list.map((x) => ({
+      ...x,
+      nameRu: namesRu[x.id],
+      // в исходной базе встречаются пустые шаги
+      instructions: x.instructions.filter(Boolean),
+      instructionsRu: stepsRu[x.id]?.filter(Boolean),
+    })))
     .catch((error) => {
       library = undefined;
       throw error;
@@ -32,6 +38,7 @@ export const lang = () => getPref('lang', 'ru');
 export const title = (x) => (lang() === 'ru' && x.nameRu) || x.name;
 export const byTitle = (a, b) => title(a).localeCompare(title(b), lang(), { ignorePunctuation: true });
 const rank = (x) => (POPULAR.indexOf(x.id) + 1) || POPULAR.length + 1;
+export const isPopular = (x) => POPULAR.includes(x.id);
 export const byPopular = (a, b) => rank(a) - rank(b) || byTitle(a, b);
 export const names = (keys) => keys.map((key) => MUSCLES[key] ?? key).join(', ');
 export const muscleLines = (x) => [
