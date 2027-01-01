@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, followFirst, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -113,7 +113,7 @@ test('шаблону нужны название, упражнения и вер
   assert.match(validateTemplate({ name: 'День А', items: [] }), /упражнение/);
   assert.equal(validateTemplate({ name: 'День А', items: items(null, 10) }), '');
   assert.match(validateTemplate({ name: 'День А', items: items(NaN, 10) }), /Вес/);
-  assert.match(validateTemplate({ name: 'День А', items: items(50, null) }), /Повторения/);
+  assert.match(validateTemplate({ name: 'День А', items: items(50, 0) }), /Повторения/);
 });
 
 test('старый шаблон с числом подходов превращается в список подходов', () => {
@@ -327,4 +327,35 @@ test('число со словом', () => {
   const text = (n) => plural(n, 'подход', 'подхода', 'подходов');
   assert.deepEqual([0, 1, 3, 5, 11, 12, 21, 24].map(text),
     ['0 подходов', '1 подход', '3 подхода', '5 подходов', '11 подходов', '12 подходов', '21 подход', '24 подхода']);
+});
+
+test('первый рабочий подход задаёт значения следующим, остальные подходы ни на что не влияют', () => {
+  const sets = [[20, true], [50], [60], [70]].map(([weight, warmup = false]) => ({ weight, reps: 10, warmup, done: false }));
+  const weights = () => sets.map((x) => x.weight);
+  sets[2].weight = '65';
+  assert.equal(followFirst(sets, sets[2], 'weight'), false);
+  assert.equal(followFirst(sets, sets[0], 'weight'), false);
+  assert.deepEqual(weights(), [20, 50, '65', 70]);
+  sets[3].done = true;
+  sets[1].weight = '55';
+  assert.equal(followFirst(sets, sets[1], 'weight'), true);
+  assert.deepEqual(weights(), [20, '55', '55', 70]);
+  assert.ok(sets.every((x) => x.reps === 10));
+});
+
+test('в шаблоне повторения можно не указывать, на тренировке они берутся с прошлого раза', () => {
+  const empty = [{ weight: null, reps: null }];
+  assert.equal(validateTemplate({ name: 'А', items: [{ sets: empty }] }), '');
+  assert.equal(setText(empty[0]), '—');
+  assert.equal(plannedSets(empty, [{ weight: 40, reps: 8 }])[0].reps, 8);
+  assert.equal(plannedSets(empty, null)[0].reps, null);
+  assert.equal(addSet(empty, false)[1].reps, null);
+});
+
+test('копия: заметка к шаблону сохраняется', () => {
+  const copy = (note) => parseBackup(JSON.stringify(makeBackup({
+    exercises: [], templates: [{ id: 't', name: 'А', note, items: [] }], workouts: [],
+  }, {}, '2027-01-01T00:00:00.000Z')));
+  assert.equal(copy('Сначала разминка').backup.templates[0].note, 'Сначала разминка');
+  assert.ok(copy(5).error);
 });

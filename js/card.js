@@ -1,7 +1,7 @@
 // Карточка упражнения: одинаковая в тренировке и в шаблоне
 import { muscleLines, title } from './catalog.js';
 import { confirmButton, el, icon } from './dom.js';
-import { setSuperset } from './logic.js';
+import { followFirst, setSuperset } from './logic.js';
 import { pictures, thumb } from './pictures.js';
 import { exerciseInfo } from './screens/exercises.js';
 
@@ -80,14 +80,24 @@ function swipeable(row, trash) {
   return box;
 }
 
-// end: что стоит справа (галочка); ask: вопрос перед удалением или пустая строка
-export function setRow({ set, label, end = '', onInput, canDelete, ask = () => '', onDelete }) {
+// sets: все подходы упражнения; end: что стоит справа (галочка); ask: вопрос перед удалением или пустая строка
+export function setRow({ sets, set, label, end = '', onInput, canDelete, ask = () => '', onDelete }) {
   const field = (key, name, mode) => {
     const input = el('input', {
       value: String(set[key] ?? '').replace('.', ','), autocomplete: 'off', placeholder: '—',
       inputMode: mode, ariaLabel: `${name}, подход ${label}`,
     });
-    input.addEventListener('input', () => { set[key] = input.value; onInput(); });
+    input.dataset.key = key;
+    input.addEventListener('input', () => {
+      set[key] = input.value;
+      if (followFirst(sets, set, key)) {
+        // поля стоят в том же порядке, что и подходы
+        input.closest('.items > li').querySelectorAll(`[data-key="${key}"]`).forEach((field, i) => {
+          if (field !== input) field.value = String(sets[i][key] ?? '').replace('.', ',');
+        });
+      }
+      onInput();
+    });
     input.addEventListener('focus', () => input.select());
     return input;
   };

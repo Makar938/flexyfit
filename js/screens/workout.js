@@ -130,10 +130,6 @@ function renderActive(root, workout, workouts, all, finished) {
           check.closest('li').append(error);
           return;
         }
-        // в следующих пустых подходах вес повторяется, чтобы не вводить его снова
-        for (const next of exercise.sets.slice(exercise.sets.indexOf(set) + 1)) {
-          if (!next.done && next.warmup === set.warmup && !String(next.weight ?? '').trim()) next.weight = set.weight;
-        }
       }
       set.done = !set.done;
       // отдых показывается только после только что отмеченного подхода
@@ -151,6 +147,7 @@ function renderActive(root, workout, workouts, all, finished) {
       disabled: !canToggle(exercise.sets, exercise.sets.indexOf(set)),
     });
     return setRow({
+      sets: exercise.sets,
       set,
       label,
       end: check,

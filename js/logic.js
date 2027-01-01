@@ -114,14 +114,15 @@ export function supersetClass(list, index) {
 export function validateTemplate({ name, items }) {
   if (!name) return 'Введите название.';
   if (!items.length) return 'Добавьте хотя бы одно упражнение.';
-  return setsError(items.flatMap((x) => x.sets));
+  // повторения в шаблоне можно не указывать: их вводят на тренировке
+  return setsError(items.flatMap((x) => x.sets), true);
 }
 
-export function setsError(sets) {
+export function setsError(sets, emptyReps = false) {
   if (!sets.every((x) => x.weight === null || (x.weight >= 0 && x.weight <= MAX_WEIGHT))) {
     return `Вес должен быть числом от 0 до ${MAX_WEIGHT}. Можно оставить пустым.`;
   }
-  if (!sets.every((x) => Number.isInteger(x.reps) && x.reps >= 1 && x.reps <= MAX_REPS)) {
+  if (!sets.every((x) => (emptyReps && x.reps === null) || (Number.isInteger(x.reps) && x.reps >= 1 && x.reps <= MAX_REPS))) {
     return `Повторения: целое число от 1 до ${MAX_REPS}.`;
   }
   return '';
@@ -155,10 +156,13 @@ export const templateFrom = (workout, id, name, now) => ({
   updatedAt: now,
 });
 
-// Подходы для новой тренировки: повторения по плану, вес с прошлого раза
+// Подходы для новой тренировки: повторения по плану (если их там нет, с прошлого раза), вес с прошлого раза
 export function plannedSets(planned, previous) {
   const base = planned
-    ? planned.map((x, i) => ({ weight: (previous?.[i] ?? previous?.at(-1))?.weight ?? x.weight, reps: x.reps }))
+    ? planned.map((x, i) => {
+      const last = previous?.[i] ?? previous?.at(-1);
+      return { weight: last?.weight ?? x.weight, reps: x.reps ?? last?.reps ?? null };
+    })
     : previous ?? templateSets({});
   return base.map((x) => ({ weight: x.weight, reps: x.reps, warmup: false, done: false }));
 }
@@ -180,12 +184,20 @@ export function addSet(sets, warmup) {
   const last = sets[lastSetIndex(sets, false)];
   const set = {
     weight: warmup ? null : last?.weight ?? null,
-    reps: warmup ? DEFAULT_REPS : last?.reps ?? DEFAULT_REPS,
+    reps: warmup || !last ? DEFAULT_REPS : last.reps,
     warmup,
     done: false,
   };
   const at = warmup ? lastSetIndex(sets, true) + 1 : sets.length;
   return sets.toSpliced(at, 0, set);
+}
+
+// Вес или повторения первого рабочего подхода (key) переходят во все следующие невыполненные.
+// Остальные подходы меняются сами по себе. Возвращает true, если значения разошлись по подходам
+export function followFirst(sets, set, key) {
+  if (set !== sets.find((x) => !x.warmup)) return false;
+  for (const x of sets) if (!x.warmup && !x.done) x[key] = set[key];
+  return true;
 }
 
 // Подходы отмечаются по порядку, а отметка снимается только с последнего выполненного
@@ -206,6 +218,7 @@ export function plural(count, one, few, many) {
 // Подход одной строкой: «22,5 кг × 8» или «10 повт.»
 export const setText = ({ weight, reps }) => {
   const kg = String(weight ?? '').trim();
+  if (!kg && reps == null) return '—';
   return `${kg ? `${kg.replace('.', ',')} кг × ` : ''}${reps ?? '—'}${kg ? '' : ' повт.'}`;
 };
 
@@ -248,7 +261,7 @@ const validRecord = {
     && optional(x.secondaryMuscles, (list) => isList(list, isText)) && isText(x.equipment)
     && optional(x.photo, (photo) => isText(photo) && photo.startsWith('data:image/')),
   // в старых шаблонах вместо списка подходов хранилось их число
-  templates: (x) => isText(x.name) && isList(x.items, (item) => isObject(item)
+  templates: (x) => isText(x.name) && optional(x.note, isText) && isList(x.items, (item) => isObject(item)
     && isText(item.exerciseId) && isText(item.name) && optional(item.superset, isText)
     && (Array.isArray(item.sets) ? item.sets.every(isSet)
       : optional(item.sets, (n) => Number.isInteger(n) && n >= 0 && n <= MAX_SETS))),

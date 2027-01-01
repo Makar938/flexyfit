@@ -3,7 +3,7 @@ import { loadExercises, title } from '../catalog.js';
 import { getAll, put } from '../db.js';
 import { el, confirmButton, deleteButton } from '../dom.js';
 import { pickExercise } from '../picker.js';
-import { addSet, plural, reorder, setText, supersetClass, tidySupersets, validateTemplate, MAX_SETS, DEFAULT_REPS, templateSets, toNumber } from '../logic.js';
+import { addSet, plural, reorder, setText, supersetClass, tidySupersets, validateTemplate, MAX_SETS, templateSets, toNumber } from '../logic.js';
 
 // открытый редактор: { hash, draft, changed, save }
 let editor;
@@ -88,6 +88,7 @@ function renderList(root, templates, all) {
       el('a', { href: `#templates/${encodeURIComponent(x.id)}` },
         el('h3', { textContent: x.name }),
         el('p', { textContent: `${plural(x.items.length, 'упражнение', 'упражнения', 'упражнений')} · ${setsText(total)}` }),
+        el('p', { className: 'plan-note', textContent: x.note ?? '' }),
         lines),
       long ? more : '');
   }));
@@ -96,6 +97,11 @@ function renderList(root, templates, all) {
     templates.length ? list : el('p', { textContent: 'Шаблонов пока нет. Создайте первый.' }),
   );
 }
+
+const removeButton = (template, done) => deleteButton(async () => {
+  await put('templates', { id: template.id, deleted: true, updatedAt: new Date().toISOString() });
+  done();
+});
 
 // Готовый шаблон сначала можно только смотреть: правка открывается кнопкой внизу
 function renderView(root, template, all) {
@@ -130,7 +136,9 @@ function renderView(root, template, all) {
   draw();
   root.replaceChildren(
     el('a', { href: '#templates', className: 'back', textContent: '← К шаблонам' }),
-    el('div', { className: 'form' }, el('h2', { textContent: template.name }), items, edit),
+    el('div', { className: 'form' }, el('h2', { textContent: template.name }),
+      el('p', { className: 'plan-note', textContent: template.note ?? '' }), items, edit,
+      removeButton(template, () => location.replace('#templates'))),
   );
   scrollTo(0, 0);
 }
@@ -138,6 +146,7 @@ function renderView(root, template, all) {
 function renderEditor(root, template, all) {
   const draft = {
     name: template?.name ?? '',
+    note: template?.note ?? '',
     items: (template?.items ?? []).map((x) => ({ ...x, sets: templateSets(x) })),
   };
   const before = JSON.stringify(draft);
@@ -145,6 +154,8 @@ function renderEditor(root, template, all) {
 
   const name = el('input', { value: draft.name, maxLength: 60, autocomplete: 'off', placeholder: 'Например, День ног' });
   name.addEventListener('input', () => { draft.name = name.value; });
+  const note = el('input', { value: draft.note, maxLength: 500, autocomplete: 'off', placeholder: 'Заметка к шаблону', ariaLabel: 'Заметка к шаблону' });
+  note.addEventListener('input', () => { draft.note = note.value; });
   const items = el('ol', { className: 'items' });
   const error = el('p', { className: 'error', role: 'alert' });
 
@@ -186,6 +197,7 @@ function renderEditor(root, template, all) {
         return node;
       }),
       rows: item.sets.map((set, i) => setRow({
+        sets: item.sets,
         set,
         label: String(i + 1),
         onInput: () => {},
@@ -207,7 +219,7 @@ function renderEditor(root, template, all) {
 
   const open = el('button', { type: 'button', textContent: '+ Добавить упражнение' });
   open.addEventListener('click', () => pick((x) => {
-    draft.items.push({ exerciseId: x.id, name: title(x), sets: templateSets({ reps: DEFAULT_REPS }) });
+    draft.items.push({ exerciseId: x.id, name: title(x), sets: templateSets({}).map(() => ({ weight: null, reps: null })) });
     drawItems();
     items.lastChild.scrollIntoView({ block: 'nearest' });
   }));
@@ -218,6 +230,7 @@ function renderEditor(root, template, all) {
     const record = {
       id: template?.id ?? `template-${crypto.randomUUID()}`,
       name: draft.name.trim(),
+      note: draft.note.trim(),
       items: draft.items.map(({ exerciseId, name: itemName, superset, sets }) => ({
         exerciseId,
         name: itemName,
@@ -257,10 +270,7 @@ function renderEditor(root, template, all) {
   };
   const back = confirmButton('← Отмена', () => (changed() ? 'Уверены? Изменения не сохранятся' : ''), cancel, { className: 'back' });
   const remove = template
-    ? deleteButton(async () => {
-      await put('templates', { id: template.id, deleted: true, updatedAt: new Date().toISOString() });
-      close();
-    })
+    ? removeButton(template, close)
     : '';
 
   drawItems();
@@ -268,7 +278,7 @@ function renderEditor(root, template, all) {
     back,
     el('div', { className: 'form' },
       el('label', {}, 'Название шаблона', name),
-      items, open, error, save, remove),
+      items, open, note, error, save, remove),
   );
   scrollTo(0, 0);
 }

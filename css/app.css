@@ -234,6 +234,10 @@ h2 + .form, .block + .form { margin-top: 12px; }
 .plans a { display: block; color: var(--muted); text-decoration: none; }
 .plans h3 { font-size: 1.8rem; }
 .plans p { margin-top: 2px; }
+/* заметка к шаблону */
+.plan-note { color: var(--text); overflow-wrap: anywhere; }
+.plans .plan-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.plans .plan-note:empty { display: none; }
 .plans ol { list-style: none; margin: 12px 0 0; padding: 0; }
 .plans ol li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--raise); color: var(--text); font-size: 0.95rem; font-weight: 600; line-height: 1.25; }
 .plans ol .superset { padding-left: 10px; border-left: 3px solid var(--accent); }
