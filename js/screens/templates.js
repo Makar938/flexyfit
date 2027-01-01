@@ -104,7 +104,9 @@ const removeButton = (template, done) => deleteButton(async () => {
 });
 
 // Готовый шаблон сначала можно только смотреть: правка открывается кнопкой внизу
-function renderView(root, template, all) {
+// fromPlan: шаблон открыт из плана на неделю, туда и возвращаемся
+function renderView(root, template, all, fromPlan) {
+  const home = fromPlan ? '#workout' : '#templates';
   const byId = new Map(all.map((x) => [x.id, x]));
   const opened = new Set();
   const items = el('ol', { className: 'items' });
@@ -133,18 +135,18 @@ function renderView(root, template, all) {
   }));
   const edit = icon('Изменить', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', 'Изменить');
   edit.className = 'outline';
-  edit.addEventListener('click', () => renderEditor(root, template, all));
+  edit.addEventListener('click', () => renderEditor(root, template, all, fromPlan));
   draw();
   root.replaceChildren(
-    el('a', { href: '#templates', className: 'back', textContent: '← К шаблонам' }),
+    el('a', { href: home, className: 'back', textContent: fromPlan ? '← К плану' : '← К шаблонам' }),
     el('div', { className: 'form' }, el('h2', { textContent: template.name }),
       el('p', { className: 'plan-note', textContent: template.note ?? '' }), items, edit,
-      removeButton(template, () => location.replace('#templates'))),
+      removeButton(template, () => location.replace(home))),
   );
   scrollTo(0, 0);
 }
 
-function renderEditor(root, template, all) {
+function renderEditor(root, template, all, fromPlan) {
   const draft = {
     name: template?.name ?? '',
     note: template?.note ?? '',
@@ -252,7 +254,7 @@ function renderEditor(root, template, all) {
   };
   const close = () => {
     editor = undefined;
-    location.replace('#templates');
+    location.replace(fromPlan ? '#workout' : '#templates');
   };
   save.addEventListener('click', async () => {
     save.disabled = true;
@@ -267,7 +269,7 @@ function renderEditor(root, template, all) {
   const cancel = () => {
     if (!template) return close();
     editor = undefined;
-    renderView(root, template, all);
+    renderView(root, template, all, fromPlan);
   };
   const back = confirmButton('← Отмена', () => (changed() ? 'Уверены? Изменения не сохранятся' : ''), cancel, { className: 'back' });
   const remove = template
@@ -284,7 +286,7 @@ function renderEditor(root, template, all) {
   scrollTo(0, 0);
 }
 
-export async function showTemplates(root, id, isCurrent) {
+export async function showTemplates(root, id, fromPlan, isCurrent) {
   root.replaceChildren(el('p', { textContent: 'Загрузка…' }));
   let templates;
   let all;
@@ -299,6 +301,6 @@ export async function showTemplates(root, id, isCurrent) {
     .sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }));
   const template = templates.find((x) => x.id === id);
   if (id === 'new') renderEditor(root, undefined, all);
-  else if (template) renderView(root, template, all);
+  else if (template) renderView(root, template, all, fromPlan);
   else renderList(root, templates, all);
 }

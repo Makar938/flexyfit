@@ -4,6 +4,7 @@ import { getAll, put } from '../db.js';
 import { el, deleteButton, durationInput, confirmButton } from '../dom.js';
 import { pickExercise } from '../picker.js';
 import { session } from '../sync.js';
+import { renderPlan } from './plan.js';
 import {
   lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, validateTemplate, addSet, lastSetIndex, canToggle, reorder, supersetClass, tidySupersets, clock, templateFrom, MAX_SETS,
 } from '../logic.js';
@@ -32,14 +33,16 @@ function newExercise(id, name, workouts, planned) {
   return { exerciseId: id, name, note: '', ...(rest != null ? { rest } : {}), sets: plannedSets(planned, lastSets(workouts, id)) };
 }
 
-function renderStart(root, templates, workouts, all, begin) {
+// Новая тренировка по шаблону или без него; plan: место в плане на неделю, с которого она начата
+function newWorkout(template, plan, workouts, all) {
   const byId = new Map(all.map((x) => [x.id, x]));
-  const start = (template) => begin({
+  return {
     id: `workout-${crypto.randomUUID()}`,
     name: template?.name ?? '',
     startedAt: new Date().toISOString(),
     finishedAt: null,
     note: '',
+    ...(plan ? { plan } : {}),
     exercises: (template?.items ?? []).map((item) => {
       const exercise = byId.get(item.exerciseId);
       return {
@@ -47,13 +50,7 @@ function renderStart(root, templates, workouts, all, begin) {
         ...(item.superset ? { superset: item.superset } : {}),
       };
     }),
-  });
-  root.replaceChildren(el('div', { className: 'form' },
-    ...(templates.length
-      ? templates.map((x) => button(`Начать: ${x.name}`, () => start(x)))
-      : [el('a', { href: '#templates/new', className: 'button', textContent: '+ Создать шаблон' })]),
-    button('Свободная тренировка', () => start(), { className: 'primary' }),
-  ));
+  };
 }
 
 // Два окна после свободной тренировки: сохранить ли её как шаблон и под каким названием.
@@ -401,9 +398,10 @@ export async function showWorkout(root, isCurrent) {
   root.replaceChildren(el('p', { textContent: 'Загрузка…' }));
   let templates;
   let workouts;
+  let plans;
   let all;
   try {
-    [templates, workouts, all] = await Promise.all([getAll('templates'), getAll('workouts'), loadExercises()]);
+    [templates, workouts, plans, all] = await Promise.all([getAll('templates'), getAll('workouts'), getAll('plans'), loadExercises()]);
   } catch {
     if (isCurrent()) root.replaceChildren(el('p', { textContent: 'Не удалось загрузить тренировку. Откройте раздел ещё раз.' }));
     return;
@@ -427,11 +425,11 @@ export async function showWorkout(root, isCurrent) {
     else renderPaused(root, active, reload);
     return;
   }
-  renderStart(root, templates, workouts, all, async (workout) => {
+  renderPlan(root, { templates, workouts, plans, all }, async (template, plan) => {
     // двойное нажатие не должно создать две тренировки
     root.inert = true;
     try {
-      await put('workouts', workout);
+      await put('workouts', newWorkout(template, plan, workouts, all));
     } finally {
       root.inert = false;
     }

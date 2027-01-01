@@ -4,7 +4,8 @@ import { getAll, putSilently } from './db.js';
 import { newerRecords } from './logic.js';
 import { getPref, setPref } from './prefs.js';
 
-const STORES = ['exercises', 'templates', 'workouts'];
+// планы последние: если облако их не примет, остальное уже отправлено
+const STORES = ['exercises', 'templates', 'workouts', 'plans'];
 const EXPIRED = 'Вход устарел. Войдите ещё раз.';
 // зависший запрос обрывается, иначе он не даёт отправить записи заново
 const TIMEOUT = 60000;
@@ -19,7 +20,7 @@ export const session = () => {
   }
 };
 // отметка об устаревшем входе хранится, чтобы не пропасть после закрытия приложения
-export const state = { busy: false, error: getPref('expired', '') ? EXPIRED : '' };
+export const state = { busy: false, error: getPref('expired', '') ? EXPIRED : '', plansLocal: false };
 const notify = () => dispatchEvent(new Event('flexyfit-cloud'));
 
 // Короткое сообщение для всех экранов; пустая строка, если всё в порядке
@@ -95,7 +96,7 @@ async function api(access, query, options = {}) {
       apikey: SUPABASE_KEY, Authorization: `Bearer ${access}`, 'Content-Type': 'application/json', ...options.headers,
     },
   });
-  if (!response.ok) throw new Error(`records ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`records ${response.status}`), { refused: response.status === 400 });
   return options.method ? null : response.json();
 }
 
@@ -118,14 +119,20 @@ async function exchange() {
     const theirs = remote.filter((x) => x.kind === store);
     const { push, pull } = newerRecords(local, theirs);
 
-    for (const part of chunks(push.filter((x) => !inProgress(store, x)), 100)) {
-      await api(current.access, '?on_conflict=user_id,kind,id', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify(part.map((x) => ({
-          kind: store, id: x.id, data: x, updated_at: x.updatedAt ?? new Date(0).toISOString(),
-        }))),
-      });
+    const send = (part) => api(current.access, '?on_conflict=user_id,kind,id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(part.map((x) => ({
+        kind: store, id: x.id, data: x, updated_at: x.updatedAt ?? new Date(0).toISOString(),
+      }))),
+    });
+    try {
+      for (const part of chunks(push.filter((x) => !inProgress(store, x)), 100)) await send(part);
+      if (store === 'plans') state.plansLocal = false;
+    } catch (error) {
+      // база ещё не умеет хранить планы: они остаются на устройстве и не мешают остальным записям
+      if (store !== 'plans' || !error.refused) throw error;
+      state.plansLocal = true;
     }
 
     for (const part of chunks(pull, 50)) {

@@ -1,7 +1,7 @@
 // Полный список упражнений: база плюс свои
 import { getAll } from './db.js';
 import { MUSCLES, EQUIPMENT } from './labels.js';
-import { ownExercises } from './logic.js';
+import { fixMuscles, ownExercises } from './logic.js';
 import { usePhotos } from './pictures.js';
 import { getPref } from './prefs.js';
 import { POPULAR } from './popular.js';
@@ -16,7 +16,7 @@ async function json(url) {
 
 function loadLibrary() {
   library ??= Promise.all(['data/exercises.json', 'data/names-ru.json', 'data/instructions-ru.json'].map(json))
-    .then(([list, namesRu, stepsRu]) => list.map((x) => ({
+    .then(([list, namesRu, stepsRu]) => list.map(fixMuscles).map((x) => ({
       ...x,
       nameRu: namesRu[x.id],
       // в исходной базе встречаются пустые шаги

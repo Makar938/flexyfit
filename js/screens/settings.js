@@ -18,8 +18,8 @@ const when = (iso) => new Date(iso).toLocaleString('ru', { day: 'numeric', month
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 async function readAll() {
-  const [exercises, templates, workouts] = await Promise.all(['exercises', 'templates', 'workouts'].map(getAll));
-  return { exercises, templates, workouts };
+  const [exercises, templates, workouts, plans] = await Promise.all(['exercises', 'templates', 'workouts', 'plans'].map(getAll));
+  return { exercises, templates, workouts, plans };
 }
 
 function download(text, name) {
@@ -94,7 +94,7 @@ function backupBox(restored, message = '') {
     }, { className: 'primary' });
     const cancel = button('Отмена', clear);
     question.replaceChildren(
-      el('p', { textContent: `Копия от ${when(backup.createdAt)}. Тренировок: ${backup.workouts.length}, шаблонов: ${backup.templates.length}, своих упражнений: ${backup.exercises.length}.` }),
+      el('p', { textContent: `Копия от ${when(backup.createdAt)}. Тренировок: ${backup.workouts.length}, шаблонов: ${backup.templates.length}, своих упражнений: ${backup.exercises.length}, планов на неделю: ${backup.plans.length}.` }),
       el('p', { textContent: `Будет добавлено: ${count.added}, заменено: ${count.changed}, без изменений: ${count.same}.` }),
       el('p', { textContent: 'Записи, которых нет в файле, останутся. Заменённые записи обновятся и в облаке, вернуть их прежний вид будет нельзя.' }),
       confirm, cancel);
@@ -122,7 +122,7 @@ function backupBox(restored, message = '') {
   drawLast();
   return el('div', { className: 'form block' },
     el('h3', { textContent: 'Резервная копия' }),
-    el('p', { textContent: 'Тренировки, шаблоны, свои упражнения и настройки в одном файле.' }),
+    el('p', { textContent: 'Тренировки, шаблоны, планы, свои упражнения и настройки в одном файле.' }),
     last, save, button('Восстановить из файла', () => file.click()), file, question, status, error);
 }
 
@@ -137,6 +137,7 @@ function cloud() {
       el('h3', { textContent: 'Облако' }),
       el('p', { textContent: user ? `Вы вошли: ${user.email}` : 'Войдите, чтобы тренировки и шаблоны были на всех ваших устройствах.' }),
       note ? el('p', { textContent: note, role: 'status' }) : '',
+      user && state.plansLocal ? el('p', { textContent: 'План на неделю пока хранится только на этом устройстве.' }) : '',
       ...(user
         ? [button('Синхронизировать сейчас', sync, { disabled: state.busy }), button('Выйти из аккаунта', signOut)]
         : [button('Войти через Google', signIn, { className: 'primary' })]));

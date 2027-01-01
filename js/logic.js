@@ -231,6 +231,86 @@ export const setText = ({ weight, reps }) => {
 export const durationMinutes = ({ startedAt, finishedAt, pausedMs = 0 }) =>
   Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt) - pausedMs) / 60000));
 
+// План на неделю: одна запись на неделю, неделя названа датой понедельника («2027-01-04»)
+export const DAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+export const DAYS_FULL = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
+export const planId = (week) => `plan-${week}`;
+const isoDay = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((x) => String(x).padStart(2, '0')).join('-');
+export const dayIndex = (date) => (date.getDay() + 6) % 7;
+
+// Понедельник недели, в которую попадает дата; shift: на сколько недель вперёд
+export const weekOf = (date, shift = 0) =>
+  isoDay(new Date(date.getFullYear(), date.getMonth(), date.getDate() - dayIndex(date) + shift * 7));
+
+// dateOf('2027-01-04', 2) → «06.01.2027»
+export function dateOf(week, day) {
+  const [year, month, date] = week.split('-').map(Number);
+  return isoDay(new Date(year, month - 1, date + day)).split('-').reverse().join('.');
+}
+
+// Пустой план: три места на понедельник, среду и пятницу
+export const newPlan = (week) => ({
+  id: planId(week), week, slots: [0, 2, 4].map((day, i) => ({ id: `${week}-${i}`, day })),
+});
+
+// Места по порядку дней с состоянием: empty, done, skipped или todo.
+// Выполнено то, у чего в истории есть законченная тренировка из этого места
+export function planSlots(plan, workouts) {
+  return plan.slots.map((slot) => {
+    const workout = workouts.find((x) => !x.deleted && x.finishedAt && x.plan?.id === plan.id && x.plan.slot === slot.id);
+    const status = workout ? 'done' : !slot.templateId ? 'empty' : slot.skipped ? 'skipped' : 'todo';
+    return { ...slot, status, workout };
+  }).sort((a, b) => a.day - b.day);
+}
+
+export const hasPlan = (plan) => Boolean(plan?.slots.some((x) => x.templateId));
+
+// Какая тренировка следующая: только у неё есть Start и Skip. lists: недели по порядку
+export const nextSlot = (...lists) => lists.flat().find((x) => x.status === 'todo');
+
+// Копия плана, в которой у одного места изменены поля; undefined убирает поле
+export const changeSlot = (plan, id, fields, now) => ({
+  ...plan,
+  slots: plan.slots.map((x) => (x.id === id
+    ? Object.fromEntries(Object.entries({ ...x, ...fields }).filter(([, value]) => value !== undefined)) : x)),
+  updatedAt: now,
+});
+
+const LEGS = ['quadriceps', 'hamstrings', 'glutes', 'adductors', 'abductors', 'calves'];
+const BACK = ['lats', 'middle back', 'lower back', 'traps', 'triceps', 'hamstrings', 'glutes', 'calves'];
+
+// В исходной базе у этих упражнений пропущены трапеции, хотя они помогают: тяги к корпусу (к ним
+// добавляется всё, где основная «середина спины») и движения на заднюю часть плеч
+const TRAPS_HELP = new Set([
+  'Back_Flyes_-_With_Bands', 'Barbell_Rear_Delt_Row', 'Bent_Over_Dumbbell_Rear_Delt_Raise_With_Head_On_Bench',
+  'Cable_Rear_Delt_Fly', 'Cable_Rope_Rear-Delt_Rows', 'Dumbbell_Lying_One-Arm_Rear_Lateral_Raise',
+  'Dumbbell_Lying_Rear_Lateral_Raise', 'Face_Pull', 'Lying_Rear_Delt_Raise', 'Reverse_Flyes',
+  'Reverse_Flyes_With_External_Rotation', 'Reverse_Machine_Flyes', 'Seated_Bent-Over_Rear_Delt_Raise', 'Sled_Reverse_Flye',
+  'Kneeling_High_Pulley_Row', 'Kneeling_Single-Arm_High_Pulley_Row', 'Leverage_Iso_Row', 'Shotgun_Row',
+  'Rowing_On_Water', 'Rowing_Stationary',
+]);
+export function fixMuscles(x) {
+  const helps = TRAPS_HELP.has(x.id) || (x.primaryMuscles.includes('middle back') && x.category !== 'stretching');
+  if (!helps || x.primaryMuscles.includes('traps') || x.secondaryMuscles.includes('traps')) return x;
+  return { ...x, secondaryMuscles: [...x.secondaryMuscles, 'traps'] };
+}
+
+// Что показать на рисунке тела: основные мышцы, помогающие, часть тела и стороны (одну или обе).
+// sets: { main, help } для каждого подхода
+export function bodyView(sets) {
+  const lists = sets.map((x) => x.main);
+  const share = (group) => lists.filter((x) => x.some((key) => group.includes(key))).length / (lists.length || 1);
+  const legs = share(LEGS);
+  const part = !lists.length ? 'full' : legs >= 0.6 ? 'lower' : legs <= 0.25 ? 'upper' : 'full';
+  // мышцы другой половины на рисунок не попадают и сторону не выбирают
+  const muscles = [...new Set(lists.flat())];
+  const helpers = [...new Set(sets.flatMap((x) => x.help))].filter((key) => !muscles.includes(key));
+  const visible = [...muscles, ...helpers].filter((key) => part === 'full' || LEGS.includes(key) === (part === 'lower'));
+  const back = visible.some((key) => BACK.includes(key));
+  const front = !back || visible.some((key) => !BACK.includes(key));
+  return { muscles, helpers, part, sides: [front && 'front', back && 'back'].filter(Boolean) };
+}
+
 // Что отправить в облако и что забрать: побеждает более поздняя правка
 export function newerRecords(local, remote) {
   const stamp = (x) => Date.parse(x ?? 0) || 0;
@@ -245,9 +325,9 @@ export function newerRecords(local, remote) {
 // Резервная копия
 const BACKUP_FORMAT = 'flexyfit-backup';
 const BACKUP_VERSION = 1;
-const KINDS = ['exercises', 'templates', 'workouts'];
+const KINDS = ['exercises', 'templates', 'workouts', 'plans'];
 // больше облако не примет, а из-за одной такой записи остановилась бы вся синхронизация
-const MAX_RECORD_BYTES = { exercises: 190000, templates: 100000, workouts: 100000 };
+const MAX_RECORD_BYTES = { exercises: 190000, templates: 100000, workouts: 100000, plans: 100000 };
 // только эти настройки попадают в файл: вход в аккаунт туда попасть не должен
 export const BACKUP_PREFS = {
   lang: /^(ru|en)$/, autorest: /^[01]$/, rest: /^\d{1,4}$/, signal: /^(vibrate|alarm)$/,
@@ -278,7 +358,11 @@ const validRecord = {
     && (isDate(x.finishedAt) || (!x.finishedAt && x.paused === true && isDate(x.pausedAt)))
     && optional(x.pausedMs, Number.isFinite)
     && isList(x.exercises, (item) => isObject(item) && isText(item.exerciseId) && isText(item.name)
-      && optional(item.note, isText) && optional(item.superset, isText) && isList(item.sets, isSet)),
+      && optional(item.note, isText) && optional(item.superset, isText) && isList(item.sets, isSet))
+    && optional(x.plan, (link) => isObject(link) && isText(link.id) && isText(link.slot)),
+  plans: (x) => /^\d{4}-\d\d-\d\d$/.test(x.week) && x.id === planId(x.week) && isList(x.slots, (slot) => isObject(slot) && isText(slot.id)
+    && Number.isInteger(slot.day) && slot.day >= 0 && slot.day <= 6 && optional(slot.name, isText)
+    && optional(slot.templateId, isText) && optional(slot.skipped, isText)),
 };
 
 function isRecord(kind, x) {
@@ -291,7 +375,7 @@ function isRecord(kind, x) {
 
 // Удалённые записи и идущая прямо сейчас тренировка в копию не входят
 export function makeBackup(stores, settings, now) {
-  const live = (kind) => stores[kind].filter((x) => !x.deleted
+  const live = (kind) => (stores[kind] ?? []).filter((x) => !x.deleted
     && (kind !== 'workouts' || x.finishedAt || x.paused));
   return {
     format: BACKUP_FORMAT,
@@ -314,6 +398,8 @@ export function parseBackup(text) {
   if (!Number.isInteger(data.version) || data.version < 1) return { error: 'Файл копии повреждён.' };
   if (data.version > BACKUP_VERSION) return { error: 'Копия сделана в более новой версии приложения. Сначала обновите приложение.' };
   if (!isDate(data.createdAt)) return { error: 'Файл копии повреждён.' };
+  // в копиях до появления планов этого списка нет
+  data.plans ??= [];
   for (const kind of KINDS) {
     if (!isList(data[kind], (x) => isRecord(kind, x)) || new Set(data[kind].map((x) => x.id)).size !== data[kind].length) {
       return { error: 'Файл копии повреждён: в нём есть неправильные записи.' };
@@ -335,7 +421,7 @@ export function planRestore(stores, backup, now) {
   const records = {};
   const count = { added: 0, changed: 0, same: 0 };
   for (const kind of KINDS) {
-    const mine = new Map(stores[kind].map((x) => [x.id, x]));
+    const mine = new Map((stores[kind] ?? []).map((x) => [x.id, x]));
     records[kind] = [];
     for (const record of backup[kind]) {
       const current = mine.get(record.id);

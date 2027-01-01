@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 // Замены браузера: память вместо хранилища и облака
 const bus = new EventTarget();
 const prefs = new Map();
-const stores = { exercises: new Map(), templates: new Map(), workouts: new Map() };
+const stores = { exercises: new Map(), templates: new Map(), workouts: new Map(), plans: new Map() };
 const later = (request, result) => { queueMicrotask(() => { request.result = result; request.onsuccess?.(); }); return request; };
 const database = {
   transaction(name) {
@@ -30,12 +30,14 @@ for (const [key, value] of Object.entries(browser)) Object.defineProperty(global
 
 let network = 'on';
 let hung = [];
+let refusePlans = false;
 const cloud = new Map();
 const answer = (body) => ({ ok: true, json: async () => body });
 globalThis.fetch = async (url, { method, body } = {}) => {
   if (network === 'off') throw new TypeError('Failed to fetch');
   if (network === 'hang') return new Promise((resolve, reject) => { hung.push(() => reject(new Error('timeout'))); });
   if (url.includes('/auth/')) return { ok: false, status: 400 };
+  if (method === 'POST' && refusePlans && JSON.parse(body)[0].kind === 'plans') return { ok: false, status: 400 };
   if (method === 'POST') for (const x of JSON.parse(body)) cloud.set(x.id, x);
   return answer([...cloud.values()].map(({ kind, id, updated_at }) => ({ kind, id, updated_at })));
 };
@@ -113,5 +115,19 @@ test('облако: отправка без сети', async (t) => {
     await sync();
     assert.ok(cloud.has('d'));
     assert.equal(cloudNote(), '');
+  });
+
+  await t.test('план, который облако не принимает, не мешает тренировкам', async () => {
+    refusePlans = true;
+    await put('plans', { id: 'plan-2027-01-04', updatedAt: new Date().toISOString() });
+    await put('workouts', workout('e'));
+    await pass(3000);
+    assert.ok(cloud.has('e'));
+    assert.ok(state.plansLocal);
+    assert.equal(state.error, '');
+    refusePlans = false;
+    await sync();
+    assert.ok(cloud.has('plan-2027-01-04'));
+    assert.ok(!state.plansLocal);
   });
 });

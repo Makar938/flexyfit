@@ -1,7 +1,7 @@
 -- Таблица записей FlexyFit и правила доступа (уже применено в проекте Supabase)
 create table public.records (
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  kind text not null check (kind in ('exercises','templates','workouts')),
+  kind text not null check (kind in ('exercises','templates','workouts','plans')),
   id text not null check (char_length(id) <= 100),
   data jsonb not null check (pg_column_size(data) <= 200000),
   updated_at timestamptz not null,

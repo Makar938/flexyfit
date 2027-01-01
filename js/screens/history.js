@@ -3,7 +3,7 @@ import { getAll, put } from '../db.js';
 import { el, confirmButton } from '../dom.js';
 import { setsError, setText, durationMinutes, toNumber, addSet, supersetClass, tidySupersets, MAX_SETS } from '../logic.js';
 
-const day = (iso) => new Date(iso).toLocaleDateString('ru', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+export const day = (iso) => new Date(iso).toLocaleDateString('ru', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
 const time = (iso) => new Date(iso).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
 const setsCount = (workout) => workout.exercises.reduce((sum, x) => sum + x.sets.length, 0);
 const link = (href, textContent, className = 'button') => el('a', { href, textContent, className });
@@ -13,7 +13,7 @@ const button = (textContent, onClick, props = {}) => {
   return node;
 };
 
-const stats = (x) => el('span', { className: 'stats' }, ...[
+export const stats = (x) => el('span', { className: 'stats' }, ...[
   [durationMinutes(x), 'мин'], [x.exercises.length, 'упр.'], [setsCount(x), 'подх.'],
 ].map(([number, text]) => el('span', {}, el('b', { textContent: number }), ` ${text}`)));
 

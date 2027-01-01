@@ -54,7 +54,7 @@ async function show() {
     return;
   }
   if (name === 'templates') {
-    await showTemplates(screen, decodeURIComponent(rest[0] ?? ''), () => current === turn);
+    await showTemplates(screen, decodeURIComponent(rest[0] ?? ''), rest[1] === 'plan', () => current === turn);
     return;
   }
   if (name === 'history') {
@@ -70,7 +70,7 @@ addEventListener('hashchange', show);
 // новые записи из облака показываются сразу, если это не помешает вводу
 addEventListener('flexyfit-pulled', () => {
   const busy = location.hash.includes('/') || document.body.classList.contains('training')
-    || ['INPUT', 'SELECT'].includes(document.activeElement?.tagName);
+    || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.querySelector('dialog[open]');
   if (!busy) show();
 });
 // сообщение об облаке видно на всех экранах, кроме настроек: там оно подробнее

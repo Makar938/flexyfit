@@ -1,6 +1,6 @@
 // Хранит копию приложения на телефоне, чтобы оно открывалось без сети.
 // VERSION меняется при любом изменении файлов: это проверяет tests/sw.test.js.
-const VERSION = '41599775';
+const VERSION = '66a638ce';
 const CACHE = `flexyfit-${VERSION}`;
 // Рисунки (5 МБ) хранятся отдельно, чтобы не скачивать их при каждом обновлении приложения
 const PICTURES = 'data/pictures.bin';
@@ -22,6 +22,8 @@ const FILES = [
   'js/gif.js',
   'js/pictures.js',
   'js/screens/workout.js',
+  'js/screens/plan.js',
+  'js/body.js',
   'js/screens/history.js',
   'js/screens/templates.js',
   'js/db.js',

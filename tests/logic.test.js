@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, followFirst, mediaOf, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, followFirst, mediaOf, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural, weekOf, dateOf, newPlan, planSlots, nextSlot, changeSlot, hasPlan, bodyView, fixMuscles } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -374,4 +374,65 @@ test('своё упражнение: старое фото, две картин�
   assert.ok(copy({ media: [{ src: 'data:image/png;base64,A") url(https://example.com/x' }] }).error);
   assert.ok(copy({ media: [{ src, frames: 0 }] }).error);
   assert.ok(copy({ steps: 'Встать' }).error);
+});
+
+test('план на неделю: даты недели', () => {
+  assert.equal(weekOf(new Date(2027, 0, 1)), '2026-12-28');
+  assert.equal(weekOf(new Date(2027, 0, 3, 23)), '2026-12-28');
+  assert.equal(weekOf(new Date(2027, 0, 1), 1), '2027-01-04');
+  assert.equal(weekOf(new Date(2027, 0, 4)), '2027-01-04');
+  assert.equal(dateOf('2026-12-28', 6), '03.01.2027');
+});
+
+test('план на неделю: следующая тренировка и перенос', () => {
+  const empty = newPlan('2027-01-04');
+  assert.ok(!hasPlan(empty));
+  const put = (plan, slot, fields) => changeSlot(plan, plan.slots[slot].id, fields, 'now');
+  let plan = [0, 1, 2].reduce((x, i) => put(x, i, { templateId: `t${i}`, name: `T${i}` }), empty);
+  const next = (workouts = []) => nextSlot(planSlots(plan, workouts))?.templateId;
+  assert.equal(next(), 't0');
+  const done = { finishedAt: 'x', plan: { id: plan.id, slot: plan.slots[0].id } };
+  assert.equal(next([{ ...done, finishedAt: null }]), 't0');
+  assert.equal(next([done]), 't1');
+  assert.equal(next([{ ...done, deleted: true }]), 't0');
+  plan = put(plan, 1, { skipped: 'болею' });
+  assert.equal(next([done]), 't2');
+  plan = put(plan, 1, { skipped: undefined });
+  assert.ok(!('skipped' in plan.slots[1]));
+  plan = put(plan, 0, { day: 6 });
+  assert.equal(next(), 't1');
+  assert.equal(empty.slots[0].templateId, undefined);
+});
+
+test('план на неделю: рисунок мышц', () => {
+  const view = (...sets) => bodyView(sets.map(([main, ...help]) => ({ main: [main], help })));
+  assert.deepEqual(view(['chest', 'triceps'], ['triceps'], ['lats', 'biceps']),
+    { muscles: ['chest', 'triceps', 'lats'], helpers: ['biceps'], part: 'upper', sides: ['front', 'back'] });
+  assert.deepEqual(view(['hamstrings', 'lower back'], ['glutes']).sides, ['back']);
+  assert.deepEqual(view(['chest'], ['biceps']).sides, ['front']);
+  assert.deepEqual(view(['shoulders', 'traps']).sides, ['front', 'back']);
+  assert.equal(view(['chest'], ['quadriceps']).part, 'full');
+  assert.deepEqual(bodyView([]), { muscles: [], helpers: [], part: 'full', sides: ['front'] });
+});
+
+test('трапеции дописаны тягам и обратной бабочке', () => {
+  const list = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
+  const fixed = (id) => fixMuscles(list.find((x) => x.id === id)).secondaryMuscles;
+  assert.deepEqual(fixed('Lying_T-Bar_Row'), ['biceps', 'lats', 'traps']);
+  assert.deepEqual(fixed('Reverse_Machine_Flyes'), ['traps']);
+  assert.deepEqual(fixed('Side_Lateral_Raise'), []);
+  // каждое название из списка есть в базе, и ничего не повторяется
+  const source = readFileSync(new URL('../js/logic.js', import.meta.url), 'utf8');
+  const ids = [...source.match(/TRAPS_HELP = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  for (const id of ids) assert.ok(fixed(id).includes('traps'), id);
+  for (const x of list.map(fixMuscles)) assert.ok(x.secondaryMuscles.filter((key) => key === 'traps').length < 2);
+});
+
+test('план на неделю: резервная копия, в том числе старая', () => {
+  const plan = changeSlot(newPlan('2027-01-04'), '2027-01-04-0', { templateId: 't', name: 'Upper' }, '2027-01-01T10:00:00.000Z');
+  const file = (plans) => JSON.stringify(makeBackup({ exercises: [], templates: [], workouts: [], plans }, {}, '2027-01-01T10:00:00.000Z'));
+  assert.deepEqual(parseBackup(file([plan])).backup.plans, [plan]);
+  assert.ok(parseBackup(file([{ ...plan, slots: [{ id: 'a', day: 9 }] }])).error);
+  const { plans, ...old } = JSON.parse(file([]));
+  assert.deepEqual(parseBackup(JSON.stringify(old)).backup.plans, []);
 });

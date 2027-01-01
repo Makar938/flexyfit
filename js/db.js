@@ -3,10 +3,10 @@ let opening;
 
 function open() {
   opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('flexyfit', 3);
+    const request = indexedDB.open('flexyfit', 4);
     request.onupgradeneeded = () => {
       const db = request.result;
-      for (const name of ['exercises', 'templates', 'workouts']) {
+      for (const name of ['exercises', 'templates', 'workouts', 'plans']) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       }
     };
