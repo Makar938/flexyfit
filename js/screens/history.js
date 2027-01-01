@@ -1,7 +1,7 @@
 import { loadExercises, title } from '../catalog.js';
 import { getAll, put } from '../db.js';
 import { el, confirmButton } from '../dom.js';
-import { setsError, setText, durationMinutes, toNumber, addSet, MAX_SETS } from '../logic.js';
+import { setsError, setText, durationMinutes, toNumber, addSet, supersetClass, tidySupersets, MAX_SETS } from '../logic.js';
 
 const day = (iso) => new Date(iso).toLocaleDateString('ru', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
 const time = (iso) => new Date(iso).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
@@ -29,7 +29,7 @@ function renderList(root, workouts) {
 
 function renderDetails(root, workout, name) {
   // подтверждение прямо в кнопке; касание в другом месте его отменяет
-  const remove = confirmButton('Удалить', () => 'Точно удалить?', async () => {
+  const remove = confirmButton('Удалить', () => 'Уверены? Вернуть будет нельзя', async () => {
     remove.disabled = true;
     await put('workouts', { id: workout.id, deleted: true, updatedAt: new Date().toISOString() });
     location.hash = '#history';
@@ -41,9 +41,9 @@ function renderDetails(root, workout, name) {
       el('h2', { textContent: workout.name || 'Тренировка' }),
       el('p', { textContent: `${day(workout.startedAt)}, начало в ${time(workout.startedAt)}` }),
       stats(workout),
-      el('ol', { className: 'items' }, ...workout.exercises.map((x) => {
+      el('ol', { className: 'items' }, ...workout.exercises.map((x, index) => {
         let number = 0;
-        return el('li', {},
+        return el('li', { className: supersetClass(workout.exercises, index) },
           el('b', { textContent: name(x) }),
           ...x.sets.map((set) => el('small', {
             textContent: `${set.warmup ? 'Разминка' : `${++number}.`} ${setText(set)}`,
@@ -110,7 +110,7 @@ function renderEdit(root, workout, name) {
     if (error.textContent) return;
     saveButton.disabled = true;
     try {
-      await put('workouts', { ...draft, exercises, updatedAt: new Date().toISOString() });
+      await put('workouts', { ...draft, exercises: tidySupersets(exercises), updatedAt: new Date().toISOString() });
     } catch {
       saveButton.disabled = false;
       error.textContent = 'Не удалось сохранить. Попробуйте ещё раз.';

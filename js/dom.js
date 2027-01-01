@@ -4,6 +4,14 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+// Кнопка с рисунком; path — линии внутри поля 24×24
+export function icon(label, path, text = '') {
+  const node = el('button', { type: 'button', className: 'icon', ariaLabel: label });
+  node.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+  node.append(text);
+  return node;
+}
+
 export function select(label, value, options, onChange) {
   const node = el('select', { ariaLabel: label },
     ...options.map(([key, text]) => el('option', { value: key, textContent: text })));
@@ -32,49 +40,47 @@ export function durationInput(seconds, onChange) {
   return el('span', { className: 'duration' }, minutes, ':', rest);
 }
 
-// Кнопка, которой нужно второе нажатие, если ask() вернул вопрос
-export function confirmButton(text, ask, action, props) {
-  let armed = false;
-  const node = el('button', { type: 'button', textContent: text, ...props });
-  node.reset = () => { armed = false; node.textContent = text; };
+// Кнопка, которой нужно второе нажатие, если ask() вернул вопрос: он появляется прямо на ней.
+// content: надпись или рисунок
+export function confirmButton(content, ask, action, props) {
+  let armed = 0;
+  let timer;
+  const node = el('button', { type: 'button', ...props }, content);
+  node.reset = () => {
+    armed = 0;
+    clearTimeout(timer);
+    node.classList.remove('armed');
+    node.replaceChildren(content);
+  };
   node.addEventListener('click', () => {
+    // случайное двойное касание не считается подтверждением
+    if (armed && Date.now() - armed < 350) return;
     const question = armed ? '' : ask();
     if (question) {
-      armed = true;
+      armed = Date.now();
       node.textContent = question;
+      node.classList.add('armed');
       node.focus();
+      timer = setTimeout(node.reset, 5000);
       return;
     }
+    node.reset();
     action();
   });
+  // нажали в другом месте: значит, передумали
+  node.addEventListener('blur', () => { if (armed) node.reset(); });
   return node;
 }
 
-// Удаление в два нажатия: второе подтверждает
-export function deleteButton(question, onConfirm, label = 'Удалить') {
-  const remove = el('button', { type: 'button', className: 'danger', textContent: label });
-  const cancel = el('button', { type: 'button', textContent: 'Оставить', hidden: true });
-  const warning = el('p', { className: 'error', role: 'alert' });
-  let confirming = false;
-  const setConfirming = (value) => {
-    confirming = value;
-    remove.textContent = value ? 'Да, удалить навсегда' : label;
-    cancel.hidden = !value;
-    warning.textContent = value ? question : '';
-  };
-  cancel.addEventListener('click', () => setConfirming(false));
-  remove.addEventListener('click', async () => {
-    if (!confirming) {
-      setConfirming(true);
-      return;
-    }
+export function deleteButton(onConfirm) {
+  const remove = confirmButton('Удалить', () => 'Уверены? Вернуть будет нельзя', async () => {
     remove.disabled = true;
     try {
       await onConfirm();
     } catch {
       remove.disabled = false;
-      warning.textContent = 'Не удалось удалить. Попробуйте ещё раз.';
+      remove.textContent = 'Не удалось удалить. Ещё раз';
     }
-  });
-  return [warning, remove, cancel];
+  }, { className: 'danger' });
+  return remove;
 }

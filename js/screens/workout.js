@@ -1,13 +1,12 @@
-import { loadExercises, title, muscleLines } from '../catalog.js';
+import { exerciseCard, pickSuperset, setRow } from '../card.js';
+import { loadExercises, title } from '../catalog.js';
 import { getAll, put } from '../db.js';
 import { el, deleteButton, durationInput, confirmButton } from '../dom.js';
-import { pictures } from '../pictures.js';
-import { picker } from '../picker.js';
+import { pickExercise } from '../picker.js';
 import { session } from '../sync.js';
 import {
-  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, validateTemplate, addSet, lastSetIndex, canToggle, clock, templateFrom, MAX_SETS,
+  lastSets, plannedSets, setsError, finishWorkout, templateSets, toNumber, validateTemplate, addSet, lastSetIndex, canToggle, reorder, supersetClass, tidySupersets, clock, templateFrom, MAX_SETS,
 } from '../logic.js';
-import { exerciseInfo } from './exercises.js';
 import { arm, autoRest, keepAwake, prime, restSeconds, REST_ENABLED } from '../timer.js';
 
 const button = (text, onClick, props = {}) => {
@@ -43,7 +42,10 @@ function renderStart(root, templates, workouts, all, begin) {
     note: '',
     exercises: (template?.items ?? []).map((item) => {
       const exercise = byId.get(item.exerciseId);
-      return newExercise(item.exerciseId, exercise ? title(exercise) : item.name, workouts, templateSets(item));
+      return {
+        ...newExercise(item.exerciseId, exercise ? title(exercise) : item.name, workouts, templateSets(item)),
+        ...(item.superset ? { superset: item.superset } : {}),
+      };
     }),
   });
   root.replaceChildren(el('div', { className: 'form' },
@@ -102,24 +104,12 @@ function offerTemplate(root, record, done) {
   dialog.showModal();
 }
 
-// Описание упражнения поверх тренировки
-function showInfo(root, exercise) {
-  const dialog = el('dialog', { className: 'dialog info', ariaLabel: title(exercise) });
-  const close = button('✕', () => dialog.close(), { className: 'dots', ariaLabel: 'Закрыть' });
-  dialog.append(close, ...exerciseInfo(exercise));
-  dialog.addEventListener('close', () => dialog.remove());
-  // касание вне окна тоже закрывает
-  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
-  root.append(dialog);
-  dialog.showModal();
-}
-
 function renderActive(root, workout, workouts, all, finished) {
   const byId = new Map(all.map((x) => [x.id, x]));
+  // карточка, которую только что развернули: её рисунок плавно увеличивается
+  let toggled;
   const list = el('ol', { className: 'items' });
   const error = el('p', { className: 'error', role: 'alert' });
-  const adder = el('div', {});
-  let replacing;
 
   const save = async () => {
     workout.updatedAt = new Date().toISOString();
@@ -131,16 +121,7 @@ function renderActive(root, workout, workouts, all, finished) {
   };
   const change = () => { error.textContent = ''; save(); draw(); };
 
-  const setRow = (exercise, set, label) => {
-    const field = (key, name, mode) => {
-      const input = el('input', {
-        value: String(set[key] ?? '').replace('.', ','), autocomplete: 'off', placeholder: '—',
-        inputMode: mode, ariaLabel: `${name}, подход ${label}`,
-      });
-      input.addEventListener('input', () => { set[key] = input.value; error.textContent = ''; save(); });
-      input.addEventListener('focus', () => input.select());
-      return input;
-    };
+  const workoutRow = (exercise, set, label) => {
     const check = button('✓', () => {
       if (!set.done) {
         error.textContent = setsError([{ weight: toNumber(set.weight), reps: toNumber(set.reps) }]);
@@ -169,8 +150,15 @@ function renderActive(root, workout, workouts, all, finished) {
       ariaPressed: String(set.done),
       disabled: !canToggle(exercise.sets, exercise.sets.indexOf(set)),
     });
-    return el('div', { className: `set${set.done ? ' done' : ''}` },
-      el('b', { textContent: label }), field('weight', 'Вес', 'decimal'), field('reps', 'Повторения', 'numeric'), check);
+    return setRow({
+      set,
+      label,
+      end: check,
+      onInput: () => { error.textContent = ''; save(); },
+      canDelete: exercise.sets.length > 1,
+      ask: () => (set.done ? 'Уверены?' : ''),
+      onDelete: () => { exercise.sets.splice(exercise.sets.indexOf(set), 1); change(); },
+    });
   };
 
   const restRow = (exercise, set) => {
@@ -209,93 +197,79 @@ function renderActive(root, workout, workouts, all, finished) {
     });
   };
 
+  const nameOf = (x) => (byId.has(x.exerciseId) ? title(byId.get(x.exerciseId)) : x.name);
   const actions = (exercise, index, menu) => {
     const item = (text, action, disabled = false) => button(text, () => { menu.hidePopover(); action(); }, { disabled });
-    const add = (warmup) => () => {
-      exercise.sets = addSet(exercise.sets, warmup);
+    const addWarmup = () => {
+      exercise.sets = addSet(exercise.sets, true);
       exercise.collapsed = false;
       change();
     };
-    // удаляется последний подход своего вида; выполненный только после подтверждения
-    const remove = (text, warmup) => {
-      const at = lastSetIndex(exercise.sets, warmup);
-      return confirmButton(text, () => (exercise.sets[at]?.done ? 'Он выполнен. Точно удалить?' : ''), () => {
+    // удаляется последний разминочный подход
+    const at = lastSetIndex(exercise.sets, true);
+    const full = exercise.sets.length >= MAX_SETS;
+    return [
+      // после начала рабочих подходов разминка уже не нужна
+      item('Добавить разминочный подход', addWarmup, full || exercise.sets.some((x) => !x.warmup && x.done)),
+      confirmButton('Удалить разминочный подход', () => (exercise.sets[at].done ? 'Уверены? Подход уже выполнен' : ''), () => {
         menu.hidePopover();
         exercise.sets.splice(at, 1);
         change();
-      }, { disabled: at < 0 || exercise.sets.length <= 1 });
-    };
-    const full = exercise.sets.length >= MAX_SETS;
-    return [
-      item('Добавить подход', add(false), full),
-      remove('Удалить подход', false),
-      // после начала рабочих подходов разминка уже не нужна
-      item('Добавить разминочный подход', add(true), full || exercise.sets.some((x) => !x.warmup && x.done)),
-      remove('Удалить разминочный подход', true),
-      item('Заменить упражнение', () => { replacing = exercise; exercise.collapsed = false; draw(); }),
+      }, { disabled: at < 0 || exercise.sets.length <= 1 }),
+      item(exercise.superset ? 'Изменить суперсет' : 'Создать суперсет', () => pickSuperset({
+        root, list: workout.exercises, item: exercise, nameOf, onDone: (next) => { workout.exercises = next; change(); },
+      })),
       confirmButton('Удалить упражнение',
-        () => (exercise.sets.some((x) => x.done) ? 'Есть выполненные подходы. Точно удалить?' : ''),
-        () => { menu.hidePopover(); workout.exercises.splice(index, 1); change(); },
+        () => (exercise.sets.some((x) => x.done) ? 'Уверены? Выполненные подходы пропадут' : ''),
+        () => { menu.hidePopover(); workout.exercises.splice(index, 1); tidySupersets(workout.exercises); change(); },
         { className: 'danger' }),
     ];
   };
 
   const exerciseItem = (exercise, index) => {
     const known = byId.get(exercise.exerciseId);
-    const name = known ? title(known) : exercise.name;
     const open = !exercise.collapsed;
     const done = exercise.sets.filter((x) => x.done).length;
 
-    const toggle = () => { exercise.collapsed = open; save(); draw(); };
-    const arrow = button(open ? '▾' : '▸', toggle,
-      { className: 'arrow', ariaExpanded: String(open), ariaLabel: `${open ? 'Свернуть' : 'Развернуть'}: ${name}` });
-    // у удалённого упражнения описания нет
-    const info = known ? () => showInfo(root, known) : toggle;
-    const head = button('', info, { className: 'head' });
-    head.append(
-      el('span', {},
-        el('span', { textContent: name }),
-        el('small', { textContent: `Выполнено ${done} из ${exercise.sets.length}` })));
-    const menu = el('div', { className: 'menu', popover: 'auto' });
-    const dots = button('⋮', () => menu.togglePopover(), { className: 'dots', ariaLabel: `Действия: ${name}` });
-    // содержимое строится заново, чтобы не оставались старые вопросы подтверждения
-    menu.addEventListener('beforetoggle', (event) => {
-      if (event.newState === 'open') menu.replaceChildren(el('p', { textContent: name }), ...actions(exercise, index, menu));
+    let number = 0;
+    return exerciseCard({
+      root,
+      id: exercise.exerciseId,
+      known,
+      name: nameOf(exercise),
+      status: `Выполнено ${done} из ${exercise.sets.length}`,
+      open,
+      toggled: toggled === exercise,
+      onToggle: () => {
+        exercise.collapsed = open;
+        toggled = exercise;
+        save();
+        draw();
+        toggled = undefined;
+      },
+      onReplace: () => replace(exercise),
+      actions: (menu) => actions(exercise, index, menu),
+      rows: open ? exercise.sets.flatMap((set) => [
+        workoutRow(exercise, set, set.warmup ? 'Р' : String(++number)),
+        REST_ENABLED && set.rest ? restRow(exercise, set) : '',
+      ]) : [],
+      onAdd: () => { exercise.sets = addSet(exercise.sets, false); change(); },
+      canAdd: exercise.sets.length < MAX_SETS,
+      group: supersetClass(workout.exercises, index),
+      onMove: (from, to) => {
+        workout.exercises = reorder(workout.exercises, from, to);
+        for (const x of workout.exercises) x.collapsed = true;
+        change();
+      },
+      more: [noteInput(exercise)],
     });
-    const header = el('div', { className: 'exercise' }, arrow, head, dots, menu);
-    if (!open) return el('li', {}, header);
-
-    const photo = button('', info, { className: 'photo', ariaLabel: `Описание: ${name}` });
-    photo.append(pictures(exercise.exerciseId, true));
+  };
+  const noteInput = (exercise) => {
     const note = el('input', {
       value: exercise.note, maxLength: 200, placeholder: 'Заметка', ariaLabel: 'Заметка к упражнению',
     });
     note.addEventListener('input', () => { exercise.note = note.value; save(); });
-    let number = 0;
-    const swap = replacing === exercise ? [
-      button('Отмена замены', () => { replacing = undefined; draw(); }),
-      picker(all, (x) => {
-        const next = newExercise(x.id, title(x), workouts, null);
-        // уже выполненные подходы остаются за старым упражнением
-        const kept = exercise.sets.filter((set) => set.done);
-        exercise.sets = kept;
-        workout.exercises.splice(index, 1, ...(kept.length ? [exercise, next] : [next]));
-        replacing = undefined;
-        change();
-      }),
-    ] : [];
-    return el('li', {},
-      header,
-      photo,
-      ...(known ? muscleLines(known) : []).map((text) => el('small', { textContent: text })),
-      ...swap,
-      el('div', { className: 'set titles' },
-        el('small', { textContent: '№' }), el('small', { textContent: 'Вес, кг' }), el('small', { textContent: 'Повторения' })),
-      ...exercise.sets.flatMap((set) => [
-        setRow(exercise, set, set.warmup ? 'Р' : String(++number)),
-        REST_ENABLED && set.rest ? restRow(exercise, set) : '',
-      ]),
-      note);
+    return note;
   };
 
   function draw() {
@@ -304,18 +278,21 @@ function renderActive(root, workout, workouts, all, finished) {
     if (REST_ENABLED) arm(workout.exercises.flatMap((x) => x.sets).find((x) => x.rest)?.rest.end);
   }
 
-  const open = button('+ Добавить упражнение', () => {
-    if (adder.firstChild) {
-      adder.replaceChildren();
-      open.textContent = '+ Добавить упражнение';
-      return;
-    }
-    open.textContent = 'Готово, закрыть список';
-    adder.replaceChildren(picker(all, (x) => {
-      workout.exercises.push(newExercise(x.id, title(x), workouts, null));
-      change();
-    }));
+  const pick = (onPick) => pickExercise(root, all, (x) => { byId.set(x.id, x); onPick(x); });
+  const replace = (exercise) => pick((x) => {
+    const next = newExercise(x.id, title(x), workouts, null);
+    if (exercise.superset) next.superset = exercise.superset;
+    // уже выполненные подходы остаются за старым упражнением
+    const kept = exercise.sets.filter((set) => set.done);
+    exercise.sets = kept;
+    workout.exercises.splice(workout.exercises.indexOf(exercise), 1, ...(kept.length ? [exercise, next] : [next]));
+    change();
   });
+  const open = button('+ Добавить упражнение', () => pick((x) => {
+    workout.exercises.push(newExercise(x.id, title(x), workouts, null));
+    change();
+    list.lastChild.scrollIntoView({ block: 'nearest' });
+  }));
   const note = el('input', {
     value: workout.note, maxLength: 500, placeholder: 'Заметка к тренировке', ariaLabel: 'Заметка к тренировке',
   });
@@ -324,7 +301,7 @@ function renderActive(root, workout, workouts, all, finished) {
   const sets = () => workout.exercises.flatMap((x) => x.sets);
   const finish = confirmButton('Завершить тренировку', () => {
     const left = sets().filter((x) => !x.done).length;
-    return left && sets().some((x) => x.done) ? `Не отмечено: ${left}. Они не сохранятся. Завершить?` : '';
+    return left && sets().some((x) => x.done) ? `Уверены? Не отмечено: ${left}, они не сохранятся` : '';
   }, async () => {
     const record = finishWorkout(workout, new Date().toISOString());
     finish.before(error);
@@ -389,8 +366,8 @@ function renderActive(root, workout, workouts, all, finished) {
       el('p', { textContent: 'Тренировка' }),
       button('Продолжить тренировку', () => menu.hidePopover()),
       button('Сохранить и выйти', pause),
-      confirmButton('Начать заново', () => 'Снять все галочки и начать отсчёт заново?', restart),
-      confirmButton('Выйти без сохранения', () => 'Записи пропадут. Точно выйти?', discard, { className: 'danger' }));
+      confirmButton('Начать заново', () => 'Уверены? Все галочки снимутся', restart),
+      confirmButton('Выйти без сохранения', () => 'Уверены? Данные не сохранятся', discard, { className: 'danger' }));
   });
   const heading = () => `${workout.name || 'Тренировка'} · начало в ${time(workout.startedAt)}`;
   const startText = el('span', { textContent: heading() });
@@ -399,7 +376,7 @@ function renderActive(root, workout, workouts, all, finished) {
   keepAwake(true);
   root.replaceChildren(el('div', { className: 'form' },
     el('div', { className: 'timebar' }, startText, elapsed, menuButton, menu),
-    list, open, adder, note, error, finish,
+    list, open, note, error, finish,
     session() ? el('small', { textContent: 'Пока тренировка идёт, она хранится только на этом устройстве. В облако попадёт после завершения или «Сохранить и выйти».' }) : ''));
 }
 
@@ -417,7 +394,7 @@ function renderPaused(root, workout, finished) {
   root.replaceChildren(el('div', { className: 'form' },
     el('p', { textContent: `Сохранена тренировка${workout.name ? ` «${workout.name}»` : ''} от ${day(workout.startedAt)}, выполнено подходов: ${done}.` }),
     resume,
-    ...deleteButton('Удалить сохранённую тренировку? Записи пропадут.', async () => {
+    deleteButton(async () => {
       await put('workouts', { id: workout.id, deleted: true, updatedAt: new Date().toISOString() });
       finished();
     })));

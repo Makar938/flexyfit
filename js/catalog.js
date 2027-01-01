@@ -2,6 +2,7 @@
 import { getAll } from './db.js';
 import { MUSCLES, EQUIPMENT } from './labels.js';
 import { ownExercises } from './logic.js';
+import { usePhotos } from './pictures.js';
 import { getPref } from './prefs.js';
 import { POPULAR } from './popular.js';
 
@@ -31,7 +32,9 @@ function loadLibrary() {
 
 export async function loadExercises() {
   const [list, own] = await Promise.all([loadLibrary(), getAll('exercises')]);
-  return [...list, ...ownExercises(own)];
+  const mine = ownExercises(own);
+  usePhotos(mine);
+  return [...list, ...mine];
 }
 
 export const lang = () => getPref('lang', 'ru');

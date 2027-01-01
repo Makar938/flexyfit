@@ -71,13 +71,44 @@ export function toNumber(value) {
   return text === '' ? null : Number(text);
 }
 
-// Новый массив с элементом, сдвинутым на delta; за края не выходит
-export function move(list, index, delta) {
-  const target = index + delta;
-  if (target < 0 || target >= list.length) return list;
-  const copy = [...list];
-  [copy[index], copy[target]] = [copy[target], copy[index]];
-  return copy;
+// Суперсет: упражнения, стоящие подряд с одинаковой пометкой superset. Одиночную пометку убирает
+export function tidySupersets(list) {
+  for (const x of list) {
+    if (x.superset && !list.some((other) => other !== x && other.superset === x.superset)) delete x.superset;
+  }
+  return list;
+}
+
+// Упражнение с места from встаёт на место to. Внутри своего суперсета меняется порядок,
+// дальше суперсет едет целиком; чужой суперсет посторонним упражнением не разрывается
+export function reorder(list, from, to) {
+  const item = list[from];
+  const moved = list.toSpliced(from, 1).toSpliced(to, 0, item);
+  const group = item.superset ? list.filter((x) => x.superset === item.superset) : [item];
+  const first = list.indexOf(group[0]);
+  if (group.length > 1 && to >= first && to < first + group.length) return moved;
+  const rest = list.filter((x) => !group.includes(x));
+  let at = moved.slice(0, to).filter((x) => !group.includes(x)).length;
+  while (rest[at - 1]?.superset && rest[at - 1].superset === rest[at]?.superset) at += to > from ? 1 : -1;
+  return rest.toSpliced(at, 0, ...group);
+}
+
+// Объединяет item с выбранными упражнениями и ставит их рядом; без выбранных суперсет распадается
+export function setSuperset(list, item, chosen, id) {
+  const old = item.superset;
+  if (old) for (const x of list) if (x.superset === old) delete x.superset;
+  const group = list.filter((x) => x === item || chosen.includes(x));
+  if (group.length > 1) for (const x of group) x.superset = id;
+  const rest = list.filter((x) => !group.includes(x));
+  const at = list.slice(0, list.indexOf(item)).filter((x) => !group.includes(x)).length;
+  return tidySupersets(rest.toSpliced(at, 0, ...group));
+}
+
+// Классы для рамки суперсета: где он начинается и где заканчивается
+export function supersetClass(list, index) {
+  const id = list[index].superset;
+  if (!id) return '';
+  return `superset${list[index - 1]?.superset === id ? '' : ' first'}${list[index + 1]?.superset === id ? '' : ' last'}`;
 }
 
 export function validateTemplate({ name, items }) {
@@ -117,6 +148,7 @@ export const templateFrom = (workout, id, name, now) => ({
     return {
       exerciseId: x.exerciseId,
       name: x.name,
+      ...(x.superset ? { superset: x.superset } : {}),
       sets: (working.length ? working : x.sets).map(({ weight, reps }) => ({ weight, reps })),
     };
   }),
@@ -138,7 +170,7 @@ export function finishWorkout(workout, now) {
     sets: x.sets.filter((set) => set.done)
       .map(({ rest, ...set }) => ({ ...set, weight: toNumber(set.weight), reps: toNumber(set.reps) })),
   })).filter((x) => x.sets.length);
-  return { ...workout, exercises, finishedAt: now, updatedAt: now };
+  return { ...workout, exercises: tidySupersets(exercises), finishedAt: now, updatedAt: now };
 }
 
 export const lastSetIndex = (sets, warmup) => sets.findLastIndex((x) => Boolean(x.warmup) === warmup);
@@ -163,6 +195,13 @@ export const canToggle = (sets, index) => (sets[index].done
 
 // 95 секунд → «1:35»
 export const clock = (seconds) => `${String(Math.floor(Math.max(0, seconds) / 60)).padStart(2, '0')}:${String(Math.max(0, seconds) % 60).padStart(2, '0')}`;
+
+// plural(3, 'подход', 'подхода', 'подходов') → «3 подхода»
+export function plural(count, one, few, many) {
+  const last = count % 10;
+  const teen = count % 100 > 10 && count % 100 < 15;
+  return `${count} ${teen || last === 0 || last > 4 ? many : last === 1 ? one : few}`;
+}
 
 // Подход одной строкой: «22,5 кг × 8» или «10 повт.»
 export const setText = ({ weight, reps }) => {
@@ -206,17 +245,18 @@ const isSet = (x) => isObject(x)
 
 const validRecord = {
   exercises: (x) => isText(x.name) && isList(x.primaryMuscles, isText)
-    && optional(x.secondaryMuscles, (list) => isList(list, isText)) && isText(x.equipment),
+    && optional(x.secondaryMuscles, (list) => isList(list, isText)) && isText(x.equipment)
+    && optional(x.photo, (photo) => isText(photo) && photo.startsWith('data:image/')),
   // в старых шаблонах вместо списка подходов хранилось их число
   templates: (x) => isText(x.name) && isList(x.items, (item) => isObject(item)
-    && isText(item.exerciseId) && isText(item.name)
+    && isText(item.exerciseId) && isText(item.name) && optional(item.superset, isText)
     && (Array.isArray(item.sets) ? item.sets.every(isSet)
       : optional(item.sets, (n) => Number.isInteger(n) && n >= 0 && n <= MAX_SETS))),
   workouts: (x) => optional(x.name, isText) && optional(x.note, isText) && isDate(x.startedAt)
     && (isDate(x.finishedAt) || (!x.finishedAt && x.paused === true && isDate(x.pausedAt)))
     && optional(x.pausedMs, Number.isFinite)
     && isList(x.exercises, (item) => isObject(item) && isText(item.exerciseId) && isText(item.name)
-      && optional(item.note, isText) && isList(item.sets, isSet)),
+      && optional(item.note, isText) && optional(item.superset, isText) && isList(item.sets, isSet)),
 };
 
 function isRecord(kind, x) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, move, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -69,10 +69,42 @@ test('удалённое упражнение не показывается, п�
   assert.deepEqual(ownExercises([{ ...record, secondaryMuscles: ['triceps'] }])[0].secondaryMuscles, ['triceps']);
 });
 
-test('порядок упражнений в шаблоне меняется и не выходит за края', () => {
-  assert.deepEqual(move(['а', 'б', 'в'], 1, -1), ['б', 'а', 'в']);
-  assert.deepEqual(move(['а', 'б', 'в'], 1, 1), ['а', 'в', 'б']);
-  assert.deepEqual(move(['а', 'б'], 0, -1), ['а', 'б']);
+// 'а б1 в1' → упражнения а, б, в; у б и в общий суперсет 1
+const line = (text) => text.split(' ').map(([name, superset]) => ({ name, ...(superset ? { superset } : {}) }));
+const show = (list) => list.map((x) => x.name + (x.superset ?? '')).join(' ');
+
+test('перетаскивание: суперсет едет целиком и чужим упражнением не разрывается', () => {
+  const drag = (text, from, to) => show(reorder(line(text), from, to));
+  assert.equal(drag('а б в', 0, 2), 'б в а');
+  assert.equal(drag('а б в', 2, 0), 'в а б');
+  assert.equal(drag('а б в', 1, 1), 'а б в');
+  assert.equal(drag('а б1 в1 г', 1, 2), 'а в1 б1 г');
+  assert.equal(drag('а б1 в1 г', 2, 0), 'б1 в1 а г');
+  assert.equal(drag('а б1 в1 г', 1, 3), 'а г б1 в1');
+  assert.equal(drag('а б1 в1 г', 0, 1), 'б1 в1 а г');
+  assert.equal(drag('а б1 в1 г', 3, 2), 'а г б1 в1');
+  assert.equal(drag('а1 б1 в2 г2', 0, 2), 'в2 г2 а1 б1');
+});
+
+test('суперсет: собирается рядом, меняется, распадается', () => {
+  const join = (text, item, chosen) => {
+    const list = line(text);
+    return show(setSuperset(list, list[item], chosen.map((i) => list[i]), '9'));
+  };
+  assert.equal(join('а б в г', 0, [2]), 'а9 в9 б г');
+  assert.equal(join('а б в г', 3, [0]), 'б в а9 г9');
+  assert.equal(join('а1 б1 в', 0, []), 'а б в');
+  assert.equal(join('а1 б1 в', 0, [2]), 'а9 в9 б');
+  assert.equal(join('а1 б1 в', 2, [0]), 'б а9 в9');
+  assert.deepEqual(line('а1 б1 в1 г').map((x, i, list) => supersetClass(list, i)), ['superset first', 'superset', 'superset last', '']);
+});
+
+test('суперсет сохраняется в тренировке и в шаблоне из неё, одиночный исчезает', () => {
+  const item = (exerciseId, done) => ({ exerciseId, name: exerciseId, superset: '1', sets: [{ weight: 1, reps: 1, done }] });
+  const finish = (...exercises) => finishWorkout({ exercises }, '2027-01-01T00:00:00.000Z');
+  const both = finish(item('a', true), item('b', true));
+  assert.deepEqual(templateFrom(both, 'id', 'Имя', '').items.map((x) => x.superset), ['1', '1']);
+  assert.equal(finish(item('a', true), item('b', false)).exercises[0].superset, undefined);
 });
 
 test('шаблону нужны название, упражнения и верные подходы', () => {
@@ -281,4 +313,18 @@ test('фильтр: несколько мышц и несколько видов
     .flatMap((equipment) => filterExercises(all, { muscle, equipment })));
   assert.equal(found.length, new Set(each).size);
   assert.equal(filterExercises(all, { muscle: [], equipment: 'all' }).length, 897);
+});
+
+test('копия: фото своего упражнения сохраняется, чужая ссылка не принимается', () => {
+  const copy = (photo) => parseBackup(JSON.stringify(makeBackup({
+    exercises: [{ id: 'custom-1', name: 'Моё', primaryMuscles: ['chest'], equipment: 'other', photo }], templates: [], workouts: [],
+  }, {}, '2027-01-01T00:00:00.000Z')));
+  assert.equal(copy('data:image/jpeg;base64,AAAA').backup.exercises[0].photo, 'data:image/jpeg;base64,AAAA');
+  assert.ok(copy('https://example.com/x.jpg').error);
+});
+
+test('число со словом', () => {
+  const text = (n) => plural(n, 'подход', 'подхода', 'подходов');
+  assert.deepEqual([0, 1, 3, 5, 11, 12, 21, 24].map(text),
+    ['0 подходов', '1 подход', '3 подхода', '5 подходов', '11 подходов', '12 подходов', '21 подход', '24 подхода']);
 });

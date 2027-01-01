@@ -2,7 +2,7 @@ import { getAll } from './db.js';
 import { showHistory } from './screens/history.js';
 import { showExercises } from './screens/exercises.js';
 import { showSettings } from './screens/settings.js';
-import { showTemplates } from './screens/templates.js';
+import { leaveTemplate, showTemplates } from './screens/templates.js';
 import { showWorkout } from './screens/workout.js';
 import { cloudNote, startSync } from './sync.js';
 import { keepAwake } from './timer.js';
@@ -19,9 +19,11 @@ let turn = 0;
 let leave;
 
 async function show() {
+  const current = ++turn;
+  // несохранённый шаблон: сначала вопрос, потом переход
+  if (!await leaveTemplate() || current !== turn) return;
   const [wanted, ...rest] = location.hash.slice(1).split('/');
   const screen = document.getElementById('screen');
-  const current = ++turn;
   let name = Object.hasOwn(screens, wanted) ? wanted : 'workout';
   // пока идёт тренировка, другие разделы закрыты (в том числе кнопкой «назад»)
   if (name !== 'workout') {
