@@ -82,12 +82,12 @@ export function exerciseInfo(exercise) {
         el('dd', {}, ...list.map((textContent) => el('span', { className, textContent }))))))));
   }
   if (exercise.instructions.length) {
-    const russian = lang() === 'ru' && exercise.instructionsRu?.length > 0;
+    const russian = exercise.custom || (lang() === 'ru' && exercise.instructionsRu?.length > 0);
     parts.push(el('section', { className: 'block' },
       el('h3', { textContent: 'Как выполнять' }),
       lang() === 'ru' && !russian ? el('p', { textContent: 'Описание пока на английском.' }) : '',
       el('ol', { className: 'steps', lang: russian ? 'ru' : 'en' },
-        ...(russian ? exercise.instructionsRu : exercise.instructions).map((text) =>
+        ...(exercise.instructionsRu && russian ? exercise.instructionsRu : exercise.instructions).map((text) =>
           el('li', {}, el('span', { textContent: text }))))));
   }
   return parts;

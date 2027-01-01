@@ -1,8 +1,14 @@
 import { put } from '../db.js';
 import { el, select } from '../dom.js';
 import { MUSCLES, EQUIPMENT } from '../labels.js';
-import { validateExercise } from '../logic.js';
-import { shrinkPhoto } from '../pictures.js';
+import { validateExercise, mediaOf, MAX_MEDIA, MAX_STEPS } from '../logic.js';
+import { ownPicture, shrinkMedia } from '../pictures.js';
+
+const button = (textContent, onClick, props = {}) => {
+  const node = el('button', { type: 'button', textContent, ...props });
+  node.addEventListener('click', onClick);
+  return node;
+};
 
 // exercise — своё упражнение для изменения или undefined для нового; name — начальное название.
 // С onSaved и onCancel форма работает внутри меню выбора и не меняет раздел
@@ -28,34 +34,58 @@ export function renderForm(root, exercise, all, { name: startName = '', onSaved,
   };
   muscle.addEventListener('change', syncHelpers);
   syncHelpers();
-  let photo = exercise?.photo;
-  const preview = el('img', { className: 'preview', alt: 'Фото упражнения' });
-  const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
-  const choose = el('button', { type: 'button' });
-  const drop = el('button', { type: 'button', className: 'danger', textContent: 'Убрать фото' });
-  const photoError = el('p', { className: 'error', role: 'alert' });
-  const drawPhoto = () => {
-    preview.hidden = drop.hidden = !photo;
-    if (photo) preview.src = photo;
-    choose.textContent = photo ? 'Заменить фото' : '+ Добавить фото';
+  const media = exercise ? [...mediaOf(exercise)] : [];
+  const shots = el('div', { className: 'shots' });
+  const file = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const choose = button('', () => file.click());
+  const mediaError = el('p', { className: 'error', role: 'alert' });
+  const drawMedia = () => {
+    shots.replaceChildren(...media.map((x, i) => el('div', {},
+      ownPicture(x, `Фото ${i + 1}`),
+      button('Убрать', () => { media.splice(media.indexOf(x), 1); drawMedia(); }, { className: 'danger', ariaLabel: `Убрать фото ${i + 1}` }))));
+    shots.hidden = !media.length;
+    choose.hidden = media.length >= MAX_MEDIA;
+    choose.textContent = media.length ? '+ Добавить ещё фото или гифку' : '+ Добавить фото или гифку';
   };
-  choose.addEventListener('click', () => file.click());
-  drop.addEventListener('click', () => { photo = undefined; drawPhoto(); });
   file.addEventListener('change', async () => {
-    const [chosen] = file.files;
+    const files = [...file.files];
     file.value = '';
-    if (!chosen) return;
-    photoError.textContent = '';
+    if (!files.length) return;
+    mediaError.textContent = files.length > MAX_MEDIA - media.length ? `Можно добавить не больше ${MAX_MEDIA}.` : '';
     choose.disabled = save.disabled = true;
-    try {
-      photo = await shrinkPhoto(chosen);
-      drawPhoto();
-    } catch {
-      photoError.textContent = 'Это фото не открывается. Выберите другое.';
+    choose.textContent = 'Обрабатываю…';
+    for (const one of files.slice(0, MAX_MEDIA - media.length)) {
+      try {
+        media.push(await shrinkMedia(one));
+      } catch {
+        mediaError.textContent = 'Этот файл не подходит. Выберите другое фото или гифку поменьше.';
+      }
     }
     choose.disabled = save.disabled = false;
+    drawMedia();
   });
-  drawPhoto();
+  drawMedia();
+
+  // пункты техники; пустые не сохраняются
+  const steps = el('ol', { className: 'steps edit' });
+  const addStep = button('+ Добавить пункт', () => newStep().focus());
+  const drawSteps = () => { addStep.disabled = steps.children.length >= MAX_STEPS; };
+  function newStep(text = '', after) {
+    const field = el('textarea', { value: text, rows: 2, maxLength: 300, ariaLabel: 'Пункт техники', placeholder: 'Что делать' });
+    const row = el('li', {}, field, button('✕', () => { row.remove(); drawSteps(); }, { className: 'dots', ariaLabel: 'Убрать пункт' }));
+    // Enter начинает следующий пункт
+    field.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      if (!addStep.disabled && field.value.trim()) newStep('', row).focus();
+    });
+    if (after) after.after(row);
+    else steps.append(row);
+    drawSteps();
+    return field;
+  }
+  for (const text of exercise?.steps ?? []) newStep(text);
+
   const error = el('p', { className: 'error', role: 'alert' });
   const save = el('button', { type: 'submit', className: 'primary', textContent: 'Сохранить' });
 
@@ -63,7 +93,8 @@ export function renderForm(root, exercise, all, { name: startName = '', onSaved,
     el('label', {}, 'Название', name),
     el('label', {}, 'Основная мышца', muscle),
     el('label', {}, 'Оборудование', equipment),
-    el('div', { className: 'form' }, preview, choose, drop, photoError, file),
+    el('div', { className: 'form' }, shots, choose, mediaError, file),
+    el('div', { className: 'form' }, el('span', { className: 'legend', textContent: 'Как выполнять (по желанию)' }), steps, addStep),
     helpers, error, save);
 
   form.addEventListener('submit', async (event) => {
@@ -72,6 +103,7 @@ export function renderForm(root, exercise, all, { name: startName = '', onSaved,
     error.textContent = validateExercise(fields, all, exercise?.id);
     if (error.textContent) return;
     save.disabled = true;
+    const texts = [...steps.querySelectorAll('textarea')].map((x) => x.value.trim().replace(/\s+/g, ' ')).filter(Boolean);
     const record = {
       id: exercise?.id ?? `custom-${crypto.randomUUID()}`,
       name: fields.name,
@@ -79,7 +111,8 @@ export function renderForm(root, exercise, all, { name: startName = '', onSaved,
       secondaryMuscles: boxes.filter(({ control }) => control.checked).map(({ control }) => control.value),
       equipment: fields.equipment,
       hidden: exercise?.hidden ?? false,
-      ...(photo ? { photo } : {}),
+      ...(media.length ? { media } : {}),
+      ...(texts.length ? { steps: texts } : {}),
       updatedAt: new Date().toISOString(),
     };
     try {

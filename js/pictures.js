@@ -1,6 +1,8 @@
 // Рисунки упражнений (RepDB и Everkinetic). Все лежат в одном файле data/pictures.bin:
 // метка, длина списка, список { list: {id: [[начало, длина], …]}, near: [id] }, картинки. У near рисунок похожего упражнения. sw.js хранит его для работы без сети.
 import { el } from './dom.js';
+import { drawGif, pickFrames, readGif } from './gif.js';
+import { mediaOf } from './logic.js';
 
 const MARK = 'FLEXPICS';
 const HEAD = MARK.length + 4;
@@ -8,27 +10,92 @@ const HEAD = MARK.length + 4;
 let pack;
 let opening;
 const urls = new Map();
-// фото своих упражнений хранятся прямо в записях
+// фото и гифки своих упражнений хранятся прямо в записях
 let photos = new Map();
-export const usePhotos = (list) => { photos = new Map(list.filter((x) => x.photo).map((x) => [x.id, x.photo])); };
+export const usePhotos = (list) => { photos = new Map(list.map((x) => [x.id, mediaOf(x)]).filter(([, media]) => media.length)); };
 
-const PHOTO_MAX = 70000;
-// Уменьшает фото, чтобы запись помещалась в облако и резервную копию
-export async function shrinkPhoto(file) {
+// две картинки вместе с описанием должны поместиться в одну запись облака
+const MEDIA_MAX = 80000;
+const MAX_FILE = 30000000;
+
+const canvasOf = (width, height) => {
+  const canvas = el('canvas', { width, height });
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, width, height);
+  return [canvas, context];
+};
+// webp заметно меньше, но сохранять в него умеют не все браузеры
+const encode = (canvas, quality) => {
+  const webp = canvas.toDataURL('image/webp', quality);
+  return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', quality);
+};
+
+async function shrinkPhoto(file) {
   const image = await createImageBitmap(file);
   for (let side = 640; side >= 160; side *= 0.75) {
     const scale = Math.min(1, side / Math.max(image.width, image.height));
-    const canvas = el('canvas', { width: Math.max(1, Math.round(image.width * scale)), height: Math.max(1, Math.round(image.height * scale)) });
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    const [canvas, context] = canvasOf(Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)));
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     for (const quality of [0.8, 0.6]) {
-      const photo = canvas.toDataURL('image/jpeg', quality);
-      if (photo.length <= PHOTO_MAX) return photo;
+      const src = encode(canvas, quality);
+      if (src.length <= MEDIA_MAX) return { src };
     }
   }
   throw new Error('photo');
+}
+
+// Большая гифка становится лентой: до 16 квадратных кадров друг под другом, их по очереди показывает app.css
+async function shrinkGif(bytes) {
+  const gif = readGif(bytes);
+  if (gif.width * gif.height > 4000000) throw new Error('gif');
+  const { picked, total } = pickFrames(gif.frames, 16);
+  const scale = Math.min(1, 320 / Math.max(gif.width, gif.height));
+  const side = Math.max(1, Math.round(Math.max(gif.width, gif.height) * scale));
+  const shots = new Map();
+  const [source, paint] = canvasOf(gif.width, gif.height);
+  let number = 0;
+  for (const pixels of drawGif(gif)) {
+    if (picked.includes(number)) {
+      paint.putImageData(new ImageData(pixels, gif.width, gif.height), 0, 0);
+      const [shot, context] = canvasOf(side, side);
+      const [width, height] = [gif.width * scale, gif.height * scale];
+      context.drawImage(source, (side - width) / 2, (side - height) / 2, width, height);
+      shots.set(number, shot);
+    }
+    number += 1;
+  }
+  for (const [size, count, quality] of [[320, 16, 0.7], [240, 16, 0.7], [240, 16, 0.5], [200, 12, 0.5], [160, 10, 0.5], [120, 8, 0.4]]) {
+    const frames = pickFrames(gif.frames, count).picked.map((i) => shots.get(i) ?? shots.get(picked.findLast((x) => x <= i)));
+    const edge = Math.min(size, side);
+    const [strip, context] = canvasOf(edge, edge * frames.length);
+    frames.forEach((shot, i) => context.drawImage(shot, 0, i * edge, edge, edge));
+    const src = encode(strip, quality);
+    if (src.length <= MEDIA_MAX) return { src, frames: frames.length, ms: total };
+  }
+  throw new Error('gif');
+}
+
+// Картинка для записи: { src } или, если гифку пришлось сжать, { src, frames, ms }
+export async function shrinkMedia(file) {
+  if (file.size > MAX_FILE) throw new Error('size');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'GIF8') return shrinkPhoto(file);
+  // маленькая гифка хранится как есть
+  if (bytes.length * 1.34 + 30 < MEDIA_MAX) {
+    return { src: `data:image/gif;base64,${btoa(Array.from(bytes, (x) => String.fromCharCode(x)).join(''))}` };
+  }
+  return shrinkGif(bytes);
+}
+
+// Своя картинка на экране
+export function ownPicture({ src, frames, ms }, alt) {
+  if (!frames) return el('img', { alt, src });
+  const film = el('div', { className: 'film', role: 'img', ariaLabel: alt });
+  film.style.backgroundImage = `url("${src}")`;
+  film.style.backgroundSize = `100% ${frames * 100}%`;
+  if (frames > 1) film.style.animation = `film ${ms}ms steps(${frames}, jump-none) infinite`;
+  return film;
 }
 
 // Возвращает { file, index, near, start } или null, если файл чужой или обрезан
@@ -80,7 +147,7 @@ function whenReady(id, fill) {
 export function thumb(id) {
   const box = el('span', { className: 'thumb' });
   if (photos.has(id)) {
-    box.append(el('img', { alt: '', src: photos.get(id) }));
+    box.append(ownPicture(photos.get(id)[0], ''));
     return box;
   }
   // в списке понятнее конечное положение
@@ -92,8 +159,9 @@ export function thumb(id) {
 export function pictures(id, small = false) {
   const box = el('div', { className: `pictures${small ? ' small' : ''}` });
   if (photos.has(id)) {
-    box.classList.add('own');
-    box.append(el('img', { alt: 'Фото упражнения', src: photos.get(id) }));
+    const media = photos.get(id);
+    box.classList.add('own', media.length > 1 ? 'pair' : 'single');
+    box.append(...media.map((x, i) => ownPicture(x, media.length > 1 ? `Фото упражнения ${i + 1}` : 'Фото упражнения')));
     return box;
   }
   whenReady(id, (list) => {

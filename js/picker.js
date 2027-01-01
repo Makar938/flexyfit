@@ -1,4 +1,5 @@
 // Список упражнений с поиском и фильтром: для вкладки «Упражнения» и для выбора упражнения
+import { showInfo } from './card.js';
 import { loadExercises, title, byTitle, byPopular, isPopular, summary } from './catalog.js';
 import { el, icon } from './dom.js';
 import { MUSCLES, EQUIPMENT } from './labels.js';
@@ -11,9 +12,12 @@ const SORTS = [['popular', 'По популярности'], ['name', 'По ал
 const SHORT = 10;
 
 // wide: искать и вне основного набора, когда инвентарь не выбран
-export const listState = (fields = {}) => ({
-  query: '', muscles: [], equipment: [], sort: 'popular', wide: false, expanded: false, showPlain: false, showHidden: false, ...fields,
-});
+// function, а не const: модули загружают друг друга по кругу
+export function listState(fields = {}) {
+  return {
+    query: '', muscles: [], equipment: [], sort: 'popular', wide: false, expanded: false, showPlain: false, showHidden: false, ...fields,
+  };
+}
 
 const picked = (state) => state.muscles.length + state.equipment.length > 0;
 function matching(all, state, everything = state.wide) {
@@ -31,8 +35,8 @@ function shortList(found, state) {
 }
 
 // onCreate(название): создать своё, если поиск ничего не нашёл
-// saved: запоминать фильтр на устройстве; onPick: нажатие выбирает упражнение, а не открывает карточку
-export function exerciseBrowser(all, state, { saved = false, withHidden = false, onPick, onCreate, toTop }) {
+// saved: запоминать фильтр на устройстве; onPick: нажатие выбирает упражнение, а не открывает карточку; onInfo: нажатие на рисунок
+export function exerciseBrowser(all, state, { saved = false, withHidden = false, onPick, onInfo, onCreate, toTop }) {
   const remember = (key, value) => { if (saved) setPref(key, value); };
   const startWide = !saved;
   const count = el('p', { className: 'count' });
@@ -50,9 +54,12 @@ export function exerciseBrowser(all, state, { saved = false, withHidden = false,
   const row = (x) => {
     const content = [thumb(x.id), el('span', {}, title(x), el('small', { textContent: summary(x) }))];
     if (!onPick) return el('li', {}, el('a', { href: `#exercises/${encodeURIComponent(x.id)}` }, ...content));
-    const node = el('button', { type: 'button', className: 'pick' }, ...content);
+    const [picture, text] = content;
+    const info = el('button', { type: 'button', className: 'peek', ariaLabel: `Описание: ${title(x)}` }, picture);
+    info.addEventListener('click', () => onInfo(x));
+    const node = el('button', { type: 'button', className: 'pick' }, text);
     node.addEventListener('click', () => onPick(x));
-    return el('li', {}, node);
+    return el('li', { className: 'choice' }, info, node);
   };
 
   const update = () => {
@@ -148,6 +155,7 @@ export function pickExercise(root, all, onPick) {
   const { search, filterButton, menu, results } = exerciseBrowser(all, listState({ wide: true }), {
     toTop: () => { dialog.scrollTop = 0; },
     onPick: (x) => { dialog.close(); onPick(x); },
+    onInfo: (x) => showInfo(root, x),
     // новое упражнение создаётся здесь же и сразу выбирается
     onCreate: (name) => {
       const content = [...dialog.childNodes];

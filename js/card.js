@@ -14,7 +14,7 @@ const button = (textContent, onClick, props = {}) => {
 };
 
 // Описание упражнения поверх экрана
-function showInfo(root, exercise) {
+export function showInfo(root, exercise) {
   const dialog = el('dialog', { className: 'dialog info', ariaLabel: title(exercise) });
   const close = button('✕', () => dialog.close(), { className: 'dots', ariaLabel: 'Закрыть' });
   dialog.append(close, ...exerciseInfo(exercise));

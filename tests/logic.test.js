@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, followFirst, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, followFirst, mediaOf, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -358,4 +358,20 @@ test('копия: заметка к шаблону сохраняется', () =
   }, {}, '2027-01-01T00:00:00.000Z')));
   assert.equal(copy('Сначала разминка').backup.templates[0].note, 'Сначала разминка');
   assert.ok(copy(5).error);
+});
+
+test('своё упражнение: старое фото, две картинки и пункты техники', () => {
+  const src = 'data:image/jpeg;base64,AAAA';
+  assert.deepEqual(mediaOf({ photo: src }), [{ src }]);
+  assert.deepEqual(mediaOf({ media: [{ src }, { src, frames: 8, ms: 900 }] }).length, 2);
+  assert.deepEqual(mediaOf({}), []);
+  assert.deepEqual(asExercise({ id: '1', steps: ['Встать'] }).instructions, ['Встать']);
+  const copy = (fields) => parseBackup(JSON.stringify(makeBackup({
+    exercises: [{ id: 'custom-1', name: 'Моё', primaryMuscles: ['chest'], equipment: 'other', ...fields }], templates: [], workouts: [],
+  }, {}, '2027-01-01T00:00:00.000Z')));
+  const big = `data:image/webp;base64,${'A'.repeat(80000)}`;
+  assert.equal(copy({ media: [{ src: big }, { src: big, frames: 16, ms: 2000 }], steps: ['Встать', 'Сесть'] }).backup.exercises[0].steps.length, 2);
+  assert.ok(copy({ media: [{ src: 'data:image/png;base64,A") url(https://example.com/x' }] }).error);
+  assert.ok(copy({ media: [{ src, frames: 0 }] }).error);
+  assert.ok(copy({ steps: 'Встать' }).error);
 });

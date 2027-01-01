@@ -1,7 +1,7 @@
 import { exerciseCard, pickSuperset, setRow } from '../card.js';
 import { loadExercises, title } from '../catalog.js';
 import { getAll, put } from '../db.js';
-import { el, confirmButton, deleteButton } from '../dom.js';
+import { el, confirmButton, deleteButton, icon } from '../dom.js';
 import { pickExercise } from '../picker.js';
 import { addSet, plural, reorder, setText, supersetClass, tidySupersets, validateTemplate, MAX_SETS, templateSets, toNumber } from '../logic.js';
 
@@ -131,7 +131,8 @@ function renderView(root, template, all) {
       group: supersetClass(template.items, index),
     });
   }));
-  const edit = el('button', { type: 'button', className: 'primary', textContent: 'Изменить' });
+  const edit = icon('Изменить', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', 'Изменить');
+  edit.className = 'outline';
   edit.addEventListener('click', () => renderEditor(root, template, all));
   draw();
   root.replaceChildren(

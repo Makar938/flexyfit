@@ -45,7 +45,7 @@ p { margin: 0; }
 .training main { padding-top: env(safe-area-inset-top); }
 
 /* Кнопки и поля */
-input, select, button, .button {
+input, select, textarea, button, .button {
   width: 100%;
   min-width: 0;
   min-height: 50px;
@@ -61,12 +61,15 @@ button, .button { font-weight: 600; }
 .button { display: flex; align-items: center; justify-content: center; color: var(--accent); text-decoration: none; }
 .danger { color: var(--danger); }
 .primary { min-height: 56px; background: var(--accent); color: var(--bg); font-size: 1.1rem; font-weight: 700; }
+.outline { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; border: 2px solid var(--accent); background: var(--bg); color: var(--accent); font-size: 1.1rem; font-weight: 700; }
+.outline svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .more { color: var(--accent); }
 .list ~ .more { margin-top: 8px; }
 /* вопрос «Уверены?» прямо на кнопке */
 button.armed { background: var(--danger) !important; color: var(--bg) !important; }
 button:disabled { opacity: 0.35; }
-input::placeholder { color: var(--muted); opacity: 0.8; }
+textarea { display: block; padding: 12px 14px; resize: none; field-sizing: content; }
+:is(input, textarea)::placeholder { color: var(--muted); opacity: 0.8; }
 button[hidden], input[hidden], .form[hidden], .more[hidden] { display: none; }
 
 .form { display: grid; gap: 12px; }
@@ -84,6 +87,7 @@ main > input[type="search"] { margin-bottom: 8px; }
 .count { margin: 16px 0 4px; }
 fieldset { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
 legend { margin-bottom: 4px; padding: 0; color: var(--text); }
+.legend { color: var(--text); }
 .form .check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .check input { flex: none; width: 22px; min-height: 22px; accent-color: var(--accent); }
 .check:has(:disabled) { opacity: 0.4; }
@@ -103,6 +107,11 @@ button.back.armed { padding: 0 14px; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { border-bottom: 1px solid var(--panel); content-visibility: auto; contain-intrinsic-size: auto 80px; }
 .list a, .pick { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 10px 0; color: var(--text); font-weight: 600; line-height: 1.25; text-decoration: none; }
+/* выбор упражнения: рисунок открывает описание, остальная строка выбирает */
+.choice { display: flex; align-items: center; gap: 14px; }
+.peek { flex: none; width: 60px; min-height: 60px; padding: 0; border: 0; background: none; }
+.peek .thumb { display: block; }
+.choice .pick { padding: 10px 0; }
 .pick, .items .pick { height: auto; border-radius: 0; background: none; text-align: left; }
 .list small, .items small { display: block; color: var(--muted); font-size: 0.9rem; font-weight: 400; line-height: 1.35; }
 .list small { margin-top: 3px; }
@@ -117,10 +126,19 @@ button.back.armed { padding: 0 14px; }
 .pictures { display: grid; grid-template-columns: repeat(2, minmax(0, 120px)); gap: 8px; margin-bottom: 14px; }
 .pictures small { grid-column: 1 / -1; font-size: 0.9rem; }
 .pictures.small { grid-template-columns: repeat(2, 96px); margin: 10px 0; }
-.pictures.own { grid-template-columns: minmax(0, 248px); }
-.pictures.small.own { grid-template-columns: 96px; }
+.pictures.single { grid-template-columns: minmax(0, 248px); }
+.pictures.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.pictures.small.single { grid-template-columns: 96px; }
+.pictures.small.pair { grid-template-columns: repeat(2, 96px); }
 .pictures.small.own img { aspect-ratio: 1; object-fit: cover; }
-.preview { width: 160px; height: 160px; border-radius: 14px; object-fit: cover; }
+.film { width: 100%; aspect-ratio: 1; border-radius: 14px; background-repeat: no-repeat; }
+.thumb .film { animation: none !important; border-radius: 0; }
+@keyframes film { from { background-position: 0 0; } to { background-position: 0 100%; } }
+/* фото и пункты техники в форме своего упражнения */
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.shots[hidden] { display: none; }
+.shots > div { display: grid; gap: 8px; align-content: start; }
+.shots img { display: block; width: 100%; aspect-ratio: 1; border-radius: 14px; object-fit: cover; }
 .pictures:empty { display: none; }
 .pictures img { display: block; width: 100%; height: auto; border-radius: 14px; }
 .facts { display: grid; gap: 12px; margin: 0; }
@@ -131,6 +149,9 @@ button.back.armed { padding: 0 14px; }
 .steps { counter-reset: step; list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; color: var(--text); }
 .steps li { counter-increment: step; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
 .steps li::before { content: counter(step); color: var(--accent); font: 800 1.7rem/1 var(--tall); }
+.steps.edit li { grid-template-columns: 28px minmax(0, 1fr) 44px; align-items: center; }
+.steps.edit:empty { display: none; }
+.steps .dots { min-height: 44px; padding: 0; }
 h2 + .form, .block + .form { margin-top: 12px; }
 
 /* Тренировка и шаблон */

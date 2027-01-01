@@ -37,8 +37,13 @@ export function sortExercises(list, sort, { byTitle, byPopular, equipment }) {
 
 // Запись из хранилища в вид, одинаковый с упражнениями из базы
 export const asExercise = (record) => ({
-  secondaryMuscles: [], ...record, custom: true, category: 'strength', instructions: [],
+  secondaryMuscles: [], ...record, custom: true, category: 'strength', instructions: record.steps ?? [],
 });
+
+// Фото и гифки своего упражнения; раньше было одно фото в поле photo
+export const MAX_MEDIA = 2;
+export const MAX_STEPS = 15;
+export const mediaOf = (x) => x.media ?? (x.photo ? [{ src: x.photo }] : []);
 
 // Удалённые записи остаются в хранилище пометкой, чтобы облако узнало об удалении
 export const ownExercises = (records) => records.filter((x) => !x.deleted).map(asExercise);
@@ -242,7 +247,7 @@ const BACKUP_FORMAT = 'flexyfit-backup';
 const BACKUP_VERSION = 1;
 const KINDS = ['exercises', 'templates', 'workouts'];
 // больше облако не примет, а из-за одной такой записи остановилась бы вся синхронизация
-const MAX_RECORD_BYTES = 100000;
+const MAX_RECORD_BYTES = { exercises: 190000, templates: 100000, workouts: 100000 };
 // только эти настройки попадают в файл: вход в аккаунт туда попасть не должен
 export const BACKUP_PREFS = {
   lang: /^(ru|en)$/, autorest: /^[01]$/, rest: /^\d{1,4}$/, signal: /^(vibrate|alarm)$/,
@@ -253,13 +258,17 @@ const isDate = (x) => isText(x) && Number.isFinite(Date.parse(x));
 const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isList = (x, check) => Array.isArray(x) && x.every(check);
 const optional = (x, check) => x === undefined || check(x);
+const isPicture = (x) => isText(x) && /^data:image\/[a-z+]+;base64,[\w+/=]+$/.test(x);
+const isMedia = (x) => isObject(x) && isPicture(x.src)
+  && optional(x.frames, (n) => Number.isInteger(n) && n > 0 && n <= 100) && optional(x.ms, (n) => Number.isFinite(n) && n > 0);
 const isSet = (x) => isObject(x)
   && [x.weight, x.reps].every((v) => v === undefined || v === null || isText(v) || Number.isFinite(v));
 
 const validRecord = {
   exercises: (x) => isText(x.name) && isList(x.primaryMuscles, isText)
     && optional(x.secondaryMuscles, (list) => isList(list, isText)) && isText(x.equipment)
-    && optional(x.photo, (photo) => isText(photo) && photo.startsWith('data:image/')),
+    && optional(x.photo, isPicture) && optional(x.media, (list) => isList(list, isMedia))
+    && optional(x.steps, (list) => isList(list, isText)),
   // в старых шаблонах вместо списка подходов хранилось их число
   templates: (x) => isText(x.name) && optional(x.note, isText) && isList(x.items, (item) => isObject(item)
     && isText(item.exerciseId) && isText(item.name) && optional(item.superset, isText)
@@ -277,7 +286,7 @@ function isRecord(kind, x) {
   if (!optional(x.updatedAt, isDate) || !validRecord[kind](x)) return false;
   const text = JSON.stringify(x);
   // нулевой символ и половинки эмодзи база не принимает
-  return new TextEncoder().encode(text).length <= MAX_RECORD_BYTES && !/(?<!\\)(\\\\)*\\u(0000|d[89a-f])/.test(text);
+  return new TextEncoder().encode(text).length <= MAX_RECORD_BYTES[kind] && !/(?<!\\)(\\\\)*\\u(0000|d[89a-f])/.test(text);
 }
 
 // Удалённые записи и идущая прямо сейчас тренировка в копию не входят
