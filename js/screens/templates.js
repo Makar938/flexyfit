@@ -56,9 +56,8 @@ function askToSave({ draft, save }) {
   });
 }
 
-// сколько строк шаблона видно в списке, пока его не развернули
-const MAX_ROWS = 12;
-const COLUMNS = 3;
+// шаблон длиннее (название упражнения и каждый подход это строка) в списке показан не целиком
+const MAX_ROWS = 6;
 
 const setsText = (count) => plural(count, 'подход', 'подхода', 'подходов');
 
@@ -67,33 +66,30 @@ function renderList(root, templates, all) {
   const byId = new Map(all.map((x) => [x.id, x]));
   const list = el('ul', { className: 'plans' }, ...templates.map((x) => {
     const sets = x.items.map(templateSets);
-    const counts = sets.map((list) => list.length);
-    let rows = 0;
-    // длинный шаблон виден не целиком, но хотя бы одно упражнение показано всегда
-    const fits = counts.map((count, i) => { rows += 1 + Math.ceil(count / COLUMNS); return i === 0 || rows <= MAX_ROWS; });
-    const extra = fits.filter((x) => !x).length;
-    const lines = x.items.map((item, i) => el('li', { className: supersetClass(x.items, i), hidden: !fits[i] },
+    const total = sets.flat().length;
+    const lines = el('ol', {}, ...x.items.map((item, i) => el('li', { className: supersetClass(x.items, i) },
       el('span', { textContent: byId.has(item.exerciseId) ? title(byId.get(item.exerciseId)) : item.name }),
-      el('small', { textContent: setsText(counts[i]) }),
-      el('div', { className: 'plan-sets' }, ...sets[i].map((set) => el('span', { textContent: setText(set) })))));
-    const more = el('button', { type: 'button', className: 'more', ariaExpanded: 'false' });
-    const label = () => {
-      more.textContent = more.ariaExpanded === 'true' ? 'Свернуть' : `Показать ещё ${plural(extra, 'упражнение', 'упражнения', 'упражнений')}`;
+      el('small', { textContent: setsText(sets[i].length) }),
+      el('div', { className: 'plan-sets' },
+        ...sets[i].map((set, at) => el('span', {}, el('b', { textContent: at + 1 }), setText(set)))))));
+    const long = x.items.length + total > MAX_ROWS;
+    const more = el('button', { type: 'button', className: 'more' });
+    const fold = (short) => {
+      lines.classList.toggle('short', short);
+      more.ariaExpanded = String(!short);
+      more.textContent = short ? 'Показать полностью' : 'Свернуть';
     };
     more.addEventListener('click', () => {
-      const open = more.ariaExpanded !== 'true';
-      more.ariaExpanded = String(open);
-      lines.forEach((line, i) => { line.hidden = !open && !fits[i]; });
-      label();
-      if (!open) more.closest('li').scrollIntoView({ block: 'nearest' });
+      fold(!lines.classList.contains('short'));
+      more.closest('li').scrollIntoView({ block: 'nearest' });
     });
-    label();
+    if (long) fold(true);
     return el('li', {},
       el('a', { href: `#templates/${encodeURIComponent(x.id)}` },
         el('h3', { textContent: x.name }),
-        el('p', { textContent: `${plural(x.items.length, 'упражнение', 'упражнения', 'упражнений')} · ${setsText(counts.reduce((a, b) => a + b, 0))}` }),
-        el('ol', {}, ...lines)),
-      extra ? more : '');
+        el('p', { textContent: `${plural(x.items.length, 'упражнение', 'упражнения', 'упражнений')} · ${setsText(total)}` }),
+        lines),
+      long ? more : '');
   }));
   root.replaceChildren(
     el('a', { href: '#templates/new', className: 'button', textContent: '+ Новый шаблон' }),
