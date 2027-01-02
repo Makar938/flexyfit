@@ -227,6 +227,50 @@ export const setText = ({ weight, reps }) => {
   return `${kg ? `${kg.replace('.', ',')} кг × ` : ''}${reps ?? '—'}${kg ? '' : ' повт.'}`;
 };
 
+// Расчётный максимум на одно повторение по формуле Эпли; null, если веса нет или это разминка.
+// За одно повторение максимум уже поднят, поэтому он равен самому весу
+export function oneRepMax({ weight, reps, warmup }) {
+  const kg = toNumber(weight);
+  const count = toNumber(reps);
+  if (warmup || !(kg > 0) || !(count >= 1)) return null;
+  return count === 1 ? kg : kg * (1 + count / 30);
+}
+
+// 116.666 → «116,7»
+export const kgText = (kg) => String(Math.round(kg * 10) / 10).replace('.', ',');
+
+// Законченные тренировки, новые сверху
+export const finishedWorkouts = (workouts) => workouts.filter((x) => x.finishedAt && !x.deleted)
+  .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+
+// Лучшие подходы каждого упражнения за всю историю: id → { max, heaviest }, в каждом { set, workout }.
+// max: наибольший расчётный максимум, heaviest: наибольший вес. Если результат повторили, лучшим остаётся первый
+export function bestSets(workouts) {
+  const best = new Map();
+  for (const workout of finishedWorkouts(workouts).reverse()) {
+    for (const { exerciseId, sets } of workout.exercises) {
+      for (const set of sets) {
+        const value = oneRepMax(set);
+        if (value === null) continue;
+        const now = best.get(exerciseId) ?? {};
+        const kg = toNumber(set.weight);
+        const top = now.heaviest && toNumber(now.heaviest.set.weight);
+        if (!now.max || value > oneRepMax(now.max.set)) now.max = { set, workout };
+        if (!now.heaviest || kg > top || (kg === top && toNumber(set.reps) > toNumber(now.heaviest.set.reps))) {
+          now.heaviest = { set, workout };
+        }
+        best.set(exerciseId, now);
+      }
+    }
+  }
+  return best;
+}
+
+// Тренировки, где было упражнение, новые сверху: { workout, items }
+export const exerciseSessions = (workouts, exerciseId) => finishedWorkouts(workouts)
+  .map((workout) => ({ workout, items: workout.exercises.filter((x) => x.exerciseId === exerciseId && x.sets.length) }))
+  .filter((x) => x.items.length);
+
 // Длительность тренировки в минутах без перерывов
 export const durationMinutes = ({ startedAt, finishedAt, pausedMs = 0 }) =>
   Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt) - pausedMs) / 60000));
@@ -248,18 +292,64 @@ export function dateOf(week, day) {
   return isoDay(new Date(year, month - 1, date + day)).split('-').reverse().join('.');
 }
 
-// Пустой план: три места на понедельник, среду и пятницу
-export const newPlan = (week) => ({
-  id: planId(week), week, slots: [0, 2, 4].map((day, i) => ({ id: `${week}-${i}`, day })),
+// На какие дни сначала стоят тренировки, если их 1, 2, … 7 в неделю
+const WEEK_DAYS = [[0], [0, 3], [0, 2, 4], [0, 1, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 6]];
+export const DEFAULT_PER_WEEK = 3;
+export const ALL_DAYS = '0,1,2,3,4,5,6';
+
+// Дни из настройки: «0,2,4» → [0, 2, 4]
+export const parseDays = (text) => WEEK_DAYS[6].filter((day) => text.split(',').includes(String(day)));
+
+// Обычные дни тренировок: count штук из доступных, по возможности с равными перерывами
+export function usualDays(count, allowed = WEEK_DAYS[6]) {
+  const size = Math.min(count, allowed.length);
+  const usual = WEEK_DAYS[size - 1];
+  if (usual.every((day) => allowed.includes(day))) return usual;
+  const sets = allowed.reduce((all, day) => [...all, ...all.map((x) => [...x, day])], [[]]).filter((x) => x.length === size);
+  const gap = (x) => Math.min(...x.map((day, i) => (i ? day - x[i - 1] : day + 7 - x.at(-1))));
+  return sets.reduce((best, x) => (gap(x) > gap(best) ? x : best));
+}
+
+// Пустой план: по месту на каждый обычный день
+export const newPlan = (week, days = WEEK_DAYS[2]) => ({
+  id: planId(week), week, slots: days.map((day, i) => ({ id: `${week}-${i}`, day })),
 });
 
-// Места по порядку дней с состоянием: empty, done, skipped или todo.
-// Выполнено то, у чего в истории есть законченная тренировка из этого места
-export function planSlots(plan, workouts) {
+// План, в котором мест столько, сколько обычных дней. Выбранные тренировки остаются всегда, а пустое место
+// стоит на своём обычном дне; если там уже есть тренировка, то на свободном обычном. busy: дни тренировок
+export function fitPlan(plan, days, busy = []) {
+  const slots = plan.slots.filter((x) => x.templateId);
+  const taken = [...busy];
+  const empty = newPlan(plan.week, days).slots.filter((x) => !slots.some((other) => other.id === x.id))
+    .slice(0, Math.max(0, days.length - slots.length));
+  // сначала те, чей день свободен
+  const own = empty.filter((x) => !taken.includes(x.day));
+  taken.push(...own.map((x) => x.day));
+  const moved = empty.filter((x) => !own.includes(x)).map((x) => {
+    const day = days.find((free) => !taken.includes(free)) ?? x.day;
+    taken.push(day);
+    return { ...x, day };
+  });
+  return { ...plan, slots: [...slots, ...own, ...moved] };
+}
+
+// На сколько дней дата отстоит от понедельника недели: 0–6 внутри неё, меньше нуля до неё
+export function dayFrom(week, iso) {
+  const [year, month, date] = week.split('-').map(Number);
+  const time = new Date(iso);
+  return Math.round((new Date(time.getFullYear(), time.getMonth(), time.getDate()) - new Date(year, month - 1, date)) / 86400000);
+}
+export const dayName = (day, list = DAYS) => list[((day % 7) + 7) % 7];
+
+// Места по порядку дней с состоянием: empty, done, skipped, todo или missed (день прошёл, а тренировки не было).
+// today: сегодняшний день, считая от понедельника этой недели
+// Выполнено то, у чего в истории есть законченная тренировка из этого места; её день настоящий, а не запланированный
+export function planSlots(plan, workouts, today = 0) {
   return plan.slots.map((slot) => {
     const workout = workouts.find((x) => !x.deleted && x.finishedAt && x.plan?.id === plan.id && x.plan.slot === slot.id);
-    const status = workout ? 'done' : !slot.templateId ? 'empty' : slot.skipped ? 'skipped' : 'todo';
-    return { ...slot, status, workout };
+    const status = workout ? 'done' : !slot.templateId ? 'empty' : slot.skipped ? 'skipped'
+      : slot.day < today ? 'missed' : 'todo';
+    return { ...slot, status, workout, day: workout ? dayFrom(plan.week, workout.startedAt) : slot.day };
   }).sort((a, b) => a.day - b.day);
 }
 
@@ -330,7 +420,7 @@ const KINDS = ['exercises', 'templates', 'workouts', 'plans'];
 const MAX_RECORD_BYTES = { exercises: 190000, templates: 100000, workouts: 100000, plans: 100000 };
 // только эти настройки попадают в файл: вход в аккаунт туда попасть не должен
 export const BACKUP_PREFS = {
-  lang: /^(ru|en)$/, autorest: /^[01]$/, rest: /^\d{1,4}$/, signal: /^(vibrate|alarm)$/,
+  lang: /^(ru|en)$/, autorest: /^[01]$/, rest: /^\d{1,4}$/, signal: /^(vibrate|alarm)$/, perweek: /^[1-7]$/, days: /^[0-6](,[0-6]){0,6}$/,
 };
 
 const isText = (x) => typeof x === 'string';

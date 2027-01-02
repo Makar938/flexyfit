@@ -1,6 +1,6 @@
 import { getAll, putAll } from '../db.js';
 import { el, select, durationInput } from '../dom.js';
-import { BACKUP_PREFS, makeBackup, parseBackup, planRestore } from '../logic.js';
+import { ALL_DAYS, BACKUP_PREFS, DAYS, DAYS_FULL, DEFAULT_PER_WEEK, parseDays, plural, makeBackup, parseBackup, planRestore } from '../logic.js';
 import { getPref, setPref } from '../prefs.js';
 import { REST_ENABLED } from '../timer.js';
 import { session, signIn, signOut, state, sync } from '../sync.js';
@@ -148,11 +148,39 @@ function cloud() {
   return box;
 }
 
+// Сколько раз и в какие дни: от этого зависят места в плане на неделю
+function weekBox() {
+  const times = () => Number(getPref('perweek', DEFAULT_PER_WEEK));
+  const days = () => parseDays(getPref('days', ALL_DAYS));
+  const note = el('p', { role: 'status' });
+  const buttons = DAYS.map((text, day) => button(text, () => {
+    const chosen = days().includes(day) ? days().filter((x) => x !== day) : [...days(), day].sort();
+    // хотя бы один день остаётся
+    if (chosen.length) setPref('days', chosen.join(','));
+    draw();
+  }, { ariaLabel: DAYS_FULL[day] }));
+  const draw = () => {
+    buttons.forEach((node, day) => { node.ariaPressed = String(days().includes(day)); });
+    const count = days().length;
+    note.textContent = count < times()
+      ? `Дней выбрано меньше, чем тренировок, поэтому в плане будет ${plural(count, 'место', 'места', 'мест')}.` : '';
+  };
+  draw();
+  return el('div', { className: 'form block' }, el('h3', { textContent: 'План на неделю' }),
+    el('label', {}, 'Сколько раз в неделю вы готовы ходить в зал',
+      select('Сколько раз в неделю', String(times()), DAYS.map((_, i) => [String(i + 1), plural(i + 1, 'раз', 'раза', 'раз')]),
+        (value) => { setPref('perweek', value); draw(); })),
+    el('div', { role: 'group', ariaLabel: 'Дни для тренировок' }, el('span', { className: 'legend', textContent: 'В какие дни вы можете заниматься' }),
+      el('div', { className: 'tiles days' }, ...buttons)),
+    note);
+}
+
 export function showSettings(root, message) {
   const auto = el('input', { type: 'checkbox', checked: getPref('autorest', '0') === '1' });
   auto.addEventListener('change', () => setPref('autorest', auto.checked ? '1' : '0'));
   const box = el('div', { className: 'form' });
   box.append(
+    weekBox(),
     el('div', { className: 'block' }, el('h3', { textContent: 'Язык' }),
       field('Названия упражнений', 'lang', 'ru', [['ru', 'Русский'], ['en', 'English']])),
     ...(REST_ENABLED ? [

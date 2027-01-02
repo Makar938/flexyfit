@@ -1,10 +1,13 @@
 import { loadExercises, title } from '../catalog.js';
 import { getAll, put } from '../db.js';
 import { el, confirmButton } from '../dom.js';
-import { setsError, setText, durationMinutes, toNumber, addSet, supersetClass, tidySupersets, MAX_SETS } from '../logic.js';
+import {
+  setsError, durationMinutes, toNumber, addSet, supersetClass, tidySupersets, MAX_SETS, bestSets, finishedWorkouts, kgText, oneRepMax,
+} from '../logic.js';
 
-export const day = (iso) => new Date(iso).toLocaleDateString('ru', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+const day = (iso) => new Date(iso).toLocaleDateString('ru', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
 const time = (iso) => new Date(iso).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+export const when = (iso) => `${day(iso)}, начало в ${time(iso)}`;
 const setsCount = (workout) => workout.exercises.reduce((sum, x) => sum + x.sets.length, 0);
 const link = (href, textContent, className = 'button') => el('a', { href, textContent, className });
 const button = (textContent, onClick, props = {}) => {
@@ -17,6 +20,23 @@ export const stats = (x) => el('span', { className: 'stats' }, ...[
   [durationMinutes(x), 'мин'], [x.exercises.length, 'упр.'], [setsCount(x), 'подх.'],
 ].map(([number, text]) => el('span', {}, el('b', { textContent: number }), ` ${text}`)));
 
+// Подходы таблицей с расчётным максимумом. best: лучший подход за всю историю, у него надпись BEST
+export function setTable(sets, best) {
+  let number = 0;
+  const cell = (tag, textContent, props = {}) => el(tag, { textContent, ...props });
+  return el('table', { className: 'sets' },
+    el('thead', {}, el('tr', {}, ...['Подход', 'Повт.', 'Вес, кг', 'Максимум, кг'].map((text) => cell('th', text, { scope: 'col' })))),
+    el('tbody', {}, ...sets.map((set) => {
+      const max = oneRepMax(set);
+      const weight = toNumber(set.weight);
+      const last = cell('td', max === null ? '—' : kgText(max));
+      if (set === best) last.append(el('span', { className: 'best', textContent: 'BEST' }));
+      return el('tr', { className: set.warmup ? 'warmup' : '' },
+        cell('td', set.warmup ? 'Разм.' : ++number), cell('td', set.reps ?? '—'),
+        cell('td', weight === null ? '—' : String(weight).replace('.', ',')), last);
+    })));
+}
+
 function renderList(root, workouts) {
   if (!workouts.length) {
     root.replaceChildren(el('p', { textContent: 'Здесь будут завершённые тренировки.' }));
@@ -24,10 +44,11 @@ function renderList(root, workouts) {
   }
   root.replaceChildren(el('ul', { className: 'list' }, ...workouts.map((x) => el('li', {},
     el('a', { href: `#history/${x.id}` },
-      el('span', {}, x.name || 'Тренировка', el('small', { textContent: day(x.startedAt) }), stats(x)))))));
+      el('span', {}, x.name || 'Тренировка', el('small', { textContent: when(x.startedAt) }), stats(x)))))));
 }
 
-function renderDetails(root, workout, name) {
+// from: id упражнения, из истории которого открыли тренировку
+function renderDetails(root, workout, name, best, from) {
   // подтверждение прямо в кнопке; касание в другом месте его отменяет
   const remove = confirmButton('Удалить', () => 'Уверены? Вернуть будет нельзя', async () => {
     remove.disabled = true;
@@ -36,20 +57,16 @@ function renderDetails(root, workout, name) {
   }, { className: 'danger' });
   remove.addEventListener('blur', () => remove.reset());
   root.replaceChildren(
-    link('#history', '← К списку', 'back'),
+    from ? link(`#exercises/${encodeURIComponent(from)}/history`, '← К упражнению', 'back') : link('#history', '← К списку', 'back'),
     el('div', { className: 'form history' },
       el('h2', { textContent: workout.name || 'Тренировка' }),
-      el('p', { textContent: `${day(workout.startedAt)}, начало в ${time(workout.startedAt)}` }),
+      el('p', { textContent: when(workout.startedAt) }),
       stats(workout),
-      el('ol', { className: 'items' }, ...workout.exercises.map((x, index) => {
-        let number = 0;
-        return el('li', { className: supersetClass(workout.exercises, index) },
+      el('ol', { className: 'items' }, ...workout.exercises.map((x, index) =>
+        el('li', { className: supersetClass(workout.exercises, index) },
           el('b', { textContent: name(x) }),
-          ...x.sets.map((set) => el('small', {
-            textContent: `${set.warmup ? 'Разминка' : `${++number}.`} ${setText(set)}`,
-          })),
-          x.note ? el('small', { textContent: `Заметка: ${x.note}` }) : '');
-      })),
+          setTable(x.sets, best.get(x.exerciseId)?.max.set),
+          x.note ? el('small', { textContent: `Заметка: ${x.note}` }) : ''))),
       workout.note ? el('p', { textContent: `Заметка: ${workout.note}` }) : '',
       link(`#history/${workout.id}/edit`, 'Изменить'),
       remove));
@@ -125,7 +142,7 @@ function renderEdit(root, workout, name) {
     list, note, error, saveButton, link(`#history/${draft.id}`, 'Отмена')));
 }
 
-export async function showHistory(root, id, action, isCurrent) {
+export async function showHistory(root, id, action, from, isCurrent) {
   root.replaceChildren(el('p', { textContent: 'Загрузка…' }));
   let workouts;
   let all;
@@ -136,12 +153,12 @@ export async function showHistory(root, id, action, isCurrent) {
     return;
   }
   if (!isCurrent()) return;
-  workouts = workouts.filter((x) => !x.deleted && x.finishedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  workouts = finishedWorkouts(workouts);
   const byId = new Map(all.map((x) => [x.id, x]));
   const name = (x) => (byId.has(x.exerciseId) ? title(byId.get(x.exerciseId)) : x.name);
   const workout = workouts.find((x) => x.id === id);
   if (!workout) renderList(root, workouts);
   else if (action === 'edit') renderEdit(root, workout, name);
-  else renderDetails(root, workout, name);
+  else renderDetails(root, workout, name, bestSets(workouts), action === 'exercise' ? from : '');
   scrollTo(0, 0);
 }

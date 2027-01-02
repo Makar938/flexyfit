@@ -225,6 +225,8 @@ h2 + .form, .block + .form { margin-top: 12px; }
 .tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .tiles button { width: auto; min-height: 44px; }
 .tiles button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.tiles.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.tiles.days button { padding: 0; }
 /* кнопки меню видны, пока плитки листаются */
 .bottom { position: sticky; bottom: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px; margin: 0 -14px; padding: 12px 14px 14px; background: var(--panel); }
 
@@ -305,7 +307,7 @@ h2 + .form, .block + .form { margin-top: 12px; }
 /* выполненная тренировка зачёркнута и чуть размыта, кнопка истории остаётся чёткой */
 .done > :is(.plan-date, .body-picture, .plan-name) { opacity: 0.55; filter: blur(0.7px); }
 .done .plan-name h3 { text-decoration: line-through; text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
-.skipped > :is(.plan-swap, .plan-name) { opacity: 0.55; }
+:is(.skipped, .missed) > :is(.plan-swap, .plan-name) { opacity: 0.55; }
 .past .outline { margin-top: 14px; text-decoration: none; }
 .plan-link { border-radius: 12px; text-decoration: none; text-align: center; }
 .sheet-body { padding-bottom: calc(20px + env(safe-area-inset-bottom)); gap: 8px; }
@@ -319,7 +321,21 @@ h2 + .form, .block + .form { margin-top: 12px; }
 .plan-move[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
 /* История */
-.history li > small { font-size: 1.05rem; color: var(--text); }
+.sets { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sets th { padding: 4px 4px 4px 0; color: var(--muted); font-size: 0.85rem; font-weight: 400; text-align: left; white-space: nowrap; }
+.sets td { width: 21%; padding: 5px 4px 5px 0; border-top: 1px solid var(--raise); color: var(--text); font: 700 1.45rem/1.2 var(--tall); white-space: nowrap; }
+.sets td:last-child { width: 37%; }
+.sets td:first-child, .sets .warmup td { color: var(--muted); }
+.best { display: inline-block; margin-left: 8px; padding: 3px 8px; border-radius: 6px; background: var(--accent); color: var(--bg); font: 800 1.05rem/1 var(--tall); vertical-align: 2px; }
+/* история одного упражнения */
+.records { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.records .block { align-content: start; gap: 2px; margin: 0; grid-row: span 4; grid-template-rows: subgrid; }
+.records small { font-size: 0.9rem; line-height: 1.3; }
+.records b { color: var(--accent); font: 800 2.3rem/1.15 var(--tall); }
+.sessions-title { margin: 22px 0 10px; }
+.sessions a { display: block; color: inherit; text-decoration: none; }
+.sessions a b { display: flex; justify-content: space-between; gap: 8px; font: 700 1.45rem/1.1 var(--tall); overflow-wrap: anywhere; }
+.sessions a b::after { content: '›'; color: var(--accent); }
 .stats { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
 .stats b { color: var(--text); font: 700 1.5rem/1 var(--tall); }
 .list a .stats { margin-top: 6px; }

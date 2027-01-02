@@ -5,7 +5,6 @@ import { el, icon } from './dom.js';
 import { MUSCLES, EQUIPMENT } from './labels.js';
 import { filterExercises, sortExercises } from './logic.js';
 import { lacksPicture, openPictures, thumb } from './pictures.js';
-import { setPref } from './prefs.js';
 import { renderForm } from './screens/exercise-form.js';
 
 const SORTS = [['popular', 'По популярности'], ['name', 'По алфавиту'], ['equipment', 'По инвентарю']];
@@ -35,10 +34,8 @@ function shortList(found, state) {
 }
 
 // onCreate(название): создать своё, если поиск ничего не нашёл
-// saved: запоминать фильтр на устройстве; onPick: нажатие выбирает упражнение, а не открывает карточку; onInfo: нажатие на рисунок
-export function exerciseBrowser(all, state, { saved = false, withHidden = false, onPick, onInfo, onCreate, toTop }) {
-  const remember = (key, value) => { if (saved) setPref(key, value); };
-  const startWide = !saved;
+// startWide: сразу искать и вне основного набора; onPick: нажатие выбирает упражнение, а не открывает карточку; onInfo: нажатие на рисунок
+export function exerciseBrowser(all, state, { startWide = true, withHidden = false, onPick, onInfo, onCreate, toTop }) {
   const count = el('p', { className: 'count' });
   const list = el('ul', { className: 'list' });
   const extra = (action) => {
@@ -123,26 +120,24 @@ export function exerciseBrowser(all, state, { saved = false, withHidden = false,
       return node;
     })));
   // можно выбрать несколько; повторное нажатие снимает выбор
-  const several = (field, pref) => (key) => {
+  const several = (field) => (key) => {
     const list = state[field];
     state[field] = list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
-    remember(pref, state[field].join(','));
     state.expanded = false;
     state.wide = startWide;
   };
   const reset = el('button', { type: 'button', textContent: 'Сбросить' });
   reset.addEventListener('click', () => {
     Object.assign(state, { expanded: false, wide: startWide, sort: 'popular', muscles: [], equipment: [] });
-    for (const [key, value] of [['sort', 'popular'], ['muscles', ''], ['tools', '']]) remember(key, value);
     update();
   });
   const ready = el('button', { type: 'button', className: 'primary' });
   ready.addEventListener('click', () => { menu.hidePopover(); toTop(); });
 
   menu.append(
-    tiles('Focus Area', Object.entries(MUSCLES), (key) => state.muscles.includes(key), several('muscles', 'muscles')),
-    tiles('Equipment', Object.entries(EQUIPMENT), (key) => state.equipment.includes(key), several('equipment', 'tools')),
-    tiles('Сортировка', SORTS, (key) => key === state.sort, (key) => { state.sort = key; remember('sort', key); }),
+    tiles('Focus Area', Object.entries(MUSCLES), (key) => state.muscles.includes(key), several('muscles')),
+    tiles('Equipment', Object.entries(EQUIPMENT), (key) => state.equipment.includes(key), several('equipment')),
+    tiles('Сортировка', SORTS, (key) => key === state.sort, (key) => { state.sort = key; }),
     el('div', { className: 'bottom' }, reset, ready));
   update();
   if (!lacksPicture('')) openPictures().then(() => { if (list.isConnected) update(); });

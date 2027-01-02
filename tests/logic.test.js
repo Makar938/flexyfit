@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, followFirst, mediaOf, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural, weekOf, dateOf, newPlan, planSlots, nextSlot, changeSlot, hasPlan, bodyView, fixMuscles } from '../js/logic.js';
+import { filterExercises, asExercise, ownExercises, validateExercise, reorder, setSuperset, supersetClass, followFirst, mediaOf, validateTemplate, matchesQuery, templateSets, toNumber, lastSets, plannedSets, finishWorkout, addSet, canToggle, clock, setText, durationMinutes, newerRecords, makeBackup, parseBackup, planRestore, templateFrom, sortExercises, plural, weekOf, dateOf, newPlan, fitPlan, usualDays, parseDays, planSlots, nextSlot, changeSlot, hasPlan, bodyView, fixMuscles, oneRepMax, kgText, bestSets, exerciseSessions } from '../js/logic.js';
 
 const all = JSON.parse(readFileSync(new URL('../data/exercises.json', import.meta.url)));
 const names = (options) => filterExercises(all, options).map((x) => x.name);
@@ -391,7 +391,7 @@ test('план на неделю: следующая тренировка и п�
   let plan = [0, 1, 2].reduce((x, i) => put(x, i, { templateId: `t${i}`, name: `T${i}` }), empty);
   const next = (workouts = []) => nextSlot(planSlots(plan, workouts))?.templateId;
   assert.equal(next(), 't0');
-  const done = { finishedAt: 'x', plan: { id: plan.id, slot: plan.slots[0].id } };
+  const done = { startedAt: new Date(2027, 0, 4, 18).toISOString(), finishedAt: 'x', plan: { id: plan.id, slot: plan.slots[0].id } };
   assert.equal(next([{ ...done, finishedAt: null }]), 't0');
   assert.equal(next([done]), 't1');
   assert.equal(next([{ ...done, deleted: true }]), 't0');
@@ -402,6 +402,55 @@ test('план на неделю: следующая тренировка и п�
   plan = put(plan, 0, { day: 6 });
   assert.equal(next(), 't1');
   assert.equal(empty.slots[0].templateId, undefined);
+});
+
+test('план на неделю: выполненная тренировка стоит на настоящем дне', () => {
+  const plan = changeSlot(newPlan('2026-12-28'), '2026-12-28-1', { templateId: 't' }, 'now');
+  const on = (date) => planSlots(plan, [{ startedAt: date.toISOString(), finishedAt: 'x', plan: { id: plan.id, slot: '2026-12-28-1' } }])
+    .map((x) => [x.day, x.status]);
+  assert.deepEqual(on(new Date(2027, 0, 2, 12)), [[0, 'empty'], [4, 'empty'], [5, 'done']]);
+  // план следующей недели можно начать раньше
+  assert.deepEqual(on(new Date(2026, 11, 26, 23, 30))[0], [-2, 'done']);
+  assert.equal(dateOf('2026-12-28', -2), '26.12.2026');
+  assert.equal(plan.slots[1].day, 2);
+});
+
+test('план на неделю: прошедшая тренировка пропущена, пока её не перенесут', () => {
+  const plan = ['2027-01-04-0', '2027-01-04-1'].reduce((x, id) => changeSlot(x, id, { templateId: id }, 'now'), newPlan('2027-01-04'));
+  const on = (x, today) => planSlots(x, [], today).map((slot) => slot.status);
+  assert.deepEqual(on(plan, 0), ['todo', 'todo', 'empty']);
+  assert.deepEqual(on(plan, 1), ['missed', 'todo', 'empty']);
+  assert.equal(nextSlot(planSlots(plan, [], 1)).day, 2);
+  assert.deepEqual(on(plan, -3), ['todo', 'todo', 'empty']);
+  const moved = changeSlot(plan, '2027-01-04-0', { day: 3 }, 'now');
+  assert.deepEqual(planSlots(moved, [], 1).map((x) => [x.day, x.status]), [[2, 'todo'], [3, 'todo'], [4, 'empty']]);
+});
+
+test('план на неделю: обычные дни из настроек', () => {
+  assert.deepEqual(usualDays(3), [0, 2, 4]);
+  for (let n = 1; n <= 7; n += 1) assert.equal(usualDays(n).length, n);
+  assert.deepEqual(usualDays(3, [1, 3, 5]), [1, 3, 5]);
+  assert.deepEqual(usualDays(2, [4, 5, 6]), [4, 6]);
+  // дней меньше, чем тренировок
+  assert.deepEqual(usualDays(4, [2, 6]), [2, 6]);
+  assert.deepEqual(parseDays('0,2,4'), [0, 2, 4]);
+});
+
+test('план на неделю: пустое место возвращается на обычный день', () => {
+  const days = (plan) => plan.slots.map((x) => x.day);
+  const change = (plan, id, fields) => changeSlot(plan, `2027-01-04-${id}`, fields, 'now');
+  let plan = change(newPlan('2027-01-04'), 0, { templateId: 't', day: 5 });
+  assert.deepEqual(days(fitPlan(plan, [0, 2, 4], [5])), [5, 2, 4]);
+  plan = fitPlan(change(plan, 0, { templateId: undefined }), [0, 2, 4]);
+  assert.deepEqual(days(plan), [0, 2, 4]);
+  // обычный день занят перенесённой тренировкой: место встаёт на освободившийся
+  plan = change(plan, 0, { templateId: 't', day: 2 });
+  assert.deepEqual(days(fitPlan(plan, [0, 2, 4], [2])), [2, 4, 0]);
+  assert.equal(fitPlan(plan, [0, 1, 3, 4], [2]).slots.length, 4);
+  // выбранные тренировки не пропадают
+  plan = change(plan, 2, { templateId: 't' });
+  assert.deepEqual(days(fitPlan(plan, [0], [2, 4])), [2, 4]);
+  assert.equal(new Set(fitPlan(plan, usualDays(7), [2, 4]).slots.map((x) => x.id)).size, 7);
 });
 
 test('план на неделю: рисунок мышц', () => {
@@ -435,4 +484,31 @@ test('план на неделю: резервная копия, в том чи�
   assert.ok(parseBackup(file([{ ...plan, slots: [{ id: 'a', day: 9 }] }])).error);
   const { plans, ...old } = JSON.parse(file([]));
   assert.deepEqual(parseBackup(JSON.stringify(old)).backup.plans, []);
+});
+
+test('максимум на одно повторение по формуле Эпли', () => {
+  assert.equal(kgText(oneRepMax({ weight: 100, reps: 5 })), '116,7');
+  assert.equal(oneRepMax({ weight: 60, reps: 15 }), 90);
+  assert.equal(oneRepMax({ weight: 120, reps: 1 }), 120);
+  assert.equal(oneRepMax({ weight: '22,5', reps: '10' }), 30);
+  for (const set of [{ weight: null, reps: 10 }, { weight: 0, reps: 10 }, { weight: 50, reps: null }, { weight: 50, reps: 5, warmup: true }]) {
+    assert.equal(oneRepMax(set), null);
+  }
+});
+
+test('лучший подход один за всю историю, повтор результата его не отбирает', () => {
+  const workout = (id, sets, fields = {}) => ({
+    id, startedAt: `2027-01-${id}T10:00:00Z`, finishedAt: `2027-01-${id}T11:00:00Z`, exercises: [{ exerciseId: 'a', sets }], ...fields,
+  });
+  const first = workout('02', [{ weight: 100, reps: 5 }, { weight: 105, reps: 1 }, { weight: 200, reps: 5, warmup: true }]);
+  const second = workout('04', [{ weight: 100, reps: 5 }, { weight: 105, reps: 2 }]);
+  const list = [second, first,
+    workout('05', [{ weight: 300, reps: 5 }], { deleted: true }),
+    workout('06', [{ weight: 300, reps: 5 }], { finishedAt: undefined })];
+  const best = bestSets(list).get('a');
+  assert.equal(best.max.set, first.exercises[0].sets[0]);
+  assert.equal(best.heaviest.set, second.exercises[0].sets[1]);
+  assert.deepEqual(exerciseSessions(list, 'a').map((x) => x.workout.id), ['04', '02']);
+  assert.deepEqual(exerciseSessions(list, 'b'), []);
+  assert.equal(bestSets([workout('02', [{ weight: null, reps: 8 }])]).size, 0);
 });

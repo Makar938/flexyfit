@@ -58,7 +58,7 @@ async function show() {
     return;
   }
   if (name === 'history') {
-    await showHistory(screen, decodeURIComponent(rest[0] ?? ''), rest[1] ?? '', () => current === turn);
+    await showHistory(screen, decodeURIComponent(rest[0] ?? ''), rest[1] ?? '', decodeURIComponent(rest[2] ?? ''), () => current === turn);
     return;
   }
   const [id = '', action = ''] = rest;
@@ -68,10 +68,18 @@ async function show() {
 
 addEventListener('hashchange', show);
 // новые записи из облака показываются сразу, если это не помешает вводу
-addEventListener('flexyfit-pulled', () => {
+function refresh() {
   const busy = location.hash.includes('/') || document.body.classList.contains('training')
     || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.querySelector('dialog[open]');
   if (!busy) show();
+}
+addEventListener('flexyfit-pulled', refresh);
+// приложение открыли на следующий день: план должен заметить прошедшую тренировку
+let shownOn = new Date().toDateString();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || shownOn === new Date().toDateString()) return;
+  shownOn = new Date().toDateString();
+  refresh();
 });
 // сообщение об облаке видно на всех экранах, кроме настроек: там оно подробнее
 const showNote = () => {

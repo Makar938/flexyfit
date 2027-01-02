@@ -1,22 +1,22 @@
 import { loadExercises, title, lang, names } from '../catalog.js';
-import { put } from '../db.js';
+import { getAll, put } from '../db.js';
 import { el, deleteButton, icon } from '../dom.js';
-import { MUSCLES, EQUIPMENT } from '../labels.js';
+import { EQUIPMENT } from '../labels.js';
+import { bestSets, exerciseSessions, kgText, oneRepMax, setText, toNumber } from '../logic.js';
 import { exerciseBrowser, listState } from '../picker.js';
 import { pictures } from '../pictures.js';
-import { getPref } from '../prefs.js';
 import { renderForm } from './exercise-form.js';
+import { setTable, when } from './history.js';
 
-// выбранные мышцы и инвентарь запоминаются на устройстве
-const saved = (key, names) => getPref(key, '').split(',').filter((x) => Object.hasOwn(names, x));
-const state = listState({ muscles: saved('muscles', MUSCLES), equipment: saved('tools', EQUIPMENT), sort: getPref('sort', 'popular') });
+// фильтр и сортировка живут, пока приложение открыто: после закрытия всё сброшено
+const state = listState();
 let listScroll = 0;
 // название для нового упражнения, которое не нашлось в поиске
 let newName = '';
 
 function renderList(root, all) {
   const { search, filterButton, menu, update, results } = exerciseBrowser(all, state, {
-    saved: true, withHidden: true, toTop: () => scrollTo(0, 0),
+    startWide: false, withHidden: true, toTop: () => scrollTo(0, 0),
     onCreate: (name) => { newName = name; location.hash = '#exercises/new'; },
   });
   search.hidden = !state.query;
@@ -93,14 +93,47 @@ export function exerciseInfo(exercise) {
   return parts;
 }
 
-function renderCard(root, exercise, refresh) {
+// Лучшие результаты и все тренировки с этим упражнением
+function exerciseHistory(exercise, workouts) {
+  const sessions = exerciseSessions(workouts, exercise.id);
+  if (!sessions.length) return [el('p', { textContent: 'Вы ещё не делали это упражнение. После первой тренировки здесь появятся результаты.' })];
+  const best = bestSets(workouts).get(exercise.id);
+  const date = ({ startedAt }) => new Date(startedAt).toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' });
+  const record = (label, kg, { set, workout }) => el('section', { className: 'block' },
+    el('small', { textContent: label }),
+    el('b', { textContent: `${kgText(kg)} кг` }),
+    el('small', { textContent: setText(set) }), el('small', { textContent: date(workout) }));
+  return [
+    best ? el('div', { className: 'records' },
+      record('Максимальный вес', toNumber(best.heaviest.set.weight), best.heaviest),
+      record('Расчётный максимум на 1 повторение', oneRepMax(best.max.set), best.max))
+      : el('p', { textContent: 'Вес не записан, поэтому максимум посчитать нельзя.' }),
+    el('h3', { className: 'sessions-title', textContent: `Тренировки: ${sessions.length}` }),
+    el('ol', { className: 'items sessions' }, ...sessions.map(({ workout, items }) => el('li', {},
+      el('a', { href: `#history/${encodeURIComponent(workout.id)}/exercise/${encodeURIComponent(exercise.id)}` },
+        el('b', { textContent: workout.name || 'Тренировка' }), el('small', { textContent: when(workout.startedAt) })),
+      ...items.flatMap((x) => [
+        setTable(x.sets, best?.max.set), x.note ? el('small', { textContent: `Заметка: ${x.note}` }) : '']))))];
+}
+
+// workouts: все тренировки, если открыта история упражнения
+function renderCard(root, exercise, refresh, workouts) {
   const back = el('a', { href: '#exercises', className: 'back', textContent: '← К списку' });
   if (!exercise) {
     root.replaceChildren(back, el('p', { textContent: 'Упражнение не найдено.' }));
     return;
   }
-  const parts = [back, ...exerciseInfo(exercise)];
-  if (exercise.custom) parts.push(ownActions(exercise, refresh));
+  const tab = (text, action, on) => {
+    const node = el('button', { type: 'button', textContent: text, ariaPressed: String(on) });
+    // replace: «назад» сразу возвращает к списку, а не листает вкладки
+    node.addEventListener('click', () => { if (!on) location.replace(`#exercises/${encodeURIComponent(exercise.id)}${action}`); });
+    return node;
+  };
+  const tabs = el('div', { className: 'weeks' }, tab('Описание', '', !workouts), tab('История', '/history', Boolean(workouts)));
+  const parts = workouts
+    ? [back, tabs, el('div', { className: 'lead' }, el('h2', { textContent: title(exercise) })), ...exerciseHistory(exercise, workouts)]
+    : [back, tabs, ...exerciseInfo(exercise)];
+  if (exercise.custom && !workouts) parts.push(ownActions(exercise, refresh));
   root.replaceChildren(...parts);
   scrollTo(0, 0);
 }
@@ -109,8 +142,9 @@ function renderCard(root, exercise, refresh) {
 export async function showExercises(root, id, action, isCurrent) {
   root.replaceChildren(el('p', { textContent: 'Загрузка…' }));
   let all;
+  let workouts;
   try {
-    all = await loadExercises();
+    [all, workouts] = await Promise.all([loadExercises(), action === 'history' ? getAll('workouts') : undefined]);
   } catch {
     if (isCurrent()) root.replaceChildren(el('p', { textContent: 'Не удалось загрузить список. Откройте раздел ещё раз.' }));
     return undefined;
@@ -123,7 +157,7 @@ export async function showExercises(root, id, action, isCurrent) {
     return undefined;
   }
   if (id) {
-    renderCard(root, exercise, () => showExercises(root, id, '', isCurrent));
+    renderCard(root, exercise, () => showExercises(root, id, '', isCurrent), workouts);
     return undefined;
   }
   renderList(root, all);
